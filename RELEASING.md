@@ -1,6 +1,6 @@
 # Releasing
 
-How the maintainer moves the pinned CRAB and crab-wrappers versions of this repository. Run the steps in order and stop at the first failure.
+How the maintainer moves the pinned CRAB, crab-wrappers and SbatchMan versions of this repository. Run the steps in order and stop at the first failure.
 
 ## Release CRAB and the wrappers
 
@@ -32,13 +32,39 @@ How the maintainer moves the pinned CRAB and crab-wrappers versions of this repo
    git -C CRAB fetch --tags && git -C CRAB checkout vX.Y.Z+sbatchman
    git -C crab-wrappers fetch --tags && git -C crab-wrappers checkout vX.Y.Z
    git submodule status
-   git add CRAB crab-wrappers
+   git add CRAB crab-wrappers sbatchman
    ```
 
-   Stage the two gitlinks before step 2: the script and the tests read the pinned commits from the index.
+   Stage the gitlinks before step 2: the script and the tests read the pinned commits from the index. `git status` must show nothing for `sbatchman`: the SbatchMan pin only moves as [Move the SbatchMan pin](#move-the-sbatchman-pin) says.
 
-2. Run `python tests/pins.py --write`. It rewrites the CRAB tag in the docs links and the SbatchMan version from `install.sh`. Read what changed with `git diff`.
+2. Run `python tests/pins.py --write`. It rewrites the CRAB tag in the docs links and the SbatchMan version from `sbatchman/pyproject.toml`. Read what changed with `git diff`.
 3. Run `pip install pytest pyyaml`, then `python -m pytest -q` from the repository root, without a sandbox. It must end with `passed`.
 4. Commit `CRAB`, `crab-wrappers` and the changed docs as `chore: pin CRAB to vX.Y.Z+sbatchman`.
 5. Tag that commit `vX.Y.Z` with `git tag -a vX.Y.Z -m 'CRAB vX.Y.Z'`, so the three matching versions have one name, then push the branch and the tag.
 6. Wait for the `macos.yml` run that the push starts. If none started, run `gh workflow run macos.yml`.
+
+## Move the SbatchMan pin
+
+The pin of SbatchMan is a commit of the `sbatchman/` submodule, not a version number. The upstream version stays the same from one commit to the next, so only the commit tells them apart. The installer installs that folder as it is (`pip install -e`).
+
+1. Pick the commit. This takes the tip of the branch named in `.gitmodules`:
+
+   ```bash
+   git submodule update --remote sbatchman
+   ```
+
+   To pin another commit instead, run `git -C sbatchman fetch && git -C sbatchman checkout <commit>`. When upstream tags a release on the Python package index, pin the commit of that tag. Then stage the new commit and read it:
+
+   ```bash
+   git add sbatchman
+   git submodule status sbatchman
+   ```
+
+2. Pin the same commit in CRAB, because CRAB's tests must run against the SbatchMan that this repository installs. In the CRAB repository, on the `sbatchman` branch, change the line that names `sbatchman` in the `dev` extra of `pyproject.toml` to `sbatchman @ git+https://github.com/LorenzoPichetti/SbatchMan.git@<full commit>`, commit it as `chore: pin SbatchMan to <short commit>` and run `make verify-full`. Do this before the CRAB release that this repository pins next: [Release CRAB and the wrappers](#release-crab-and-the-wrappers) has the steps.
+3. Run `python tests/pins.py --write`. It rewrites the SbatchMan version in the docs when `sbatchman/pyproject.toml` changed. Read what changed with `git diff`.
+4. Run `python -m pytest -q` from the repository root, without a sandbox. It must end with `passed`. A real install on a cluster is the better check: `./install.sh` must end with `all checks passed`.
+5. Commit the gitlink and the changed docs:
+
+   ```bash
+   git commit -m 'chore: pin SbatchMan to <short commit>'
+   ```

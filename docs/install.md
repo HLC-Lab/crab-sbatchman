@@ -76,6 +76,8 @@ git submodule update --init
 
 On a laptop, run `./install.sh --role laptop` instead: a bare `./install.sh` runs the cluster role.
 
+The submodule update moves `sbatchman/` to the commit this repository pins, and the installer installs that folder into the environment: SbatchMan comes from this repository, not from the package index.
+
 The installer rewrites `env.sh`, so run `source env.sh` again in every shell after it.
 
 If you added a block to `configs/clusters.yaml` for another cluster, `git pull` can stop on that file: [Configs file](presets.md) gives the steps.

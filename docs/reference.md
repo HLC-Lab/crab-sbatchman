@@ -69,6 +69,7 @@ It ends by printing the paths of `crab` and `sbatchman`.
 | `tests/` | The checks that keep the installer and the docs true. | no |
 | `CRAB/` | The CRAB submodule, pinned. | no |
 | `CRAB/.venv/`, `CRAB/wrappers` | The virtual environment and the link to `crab-wrappers/`. | generated |
+| `sbatchman/` | The SbatchMan submodule, pinned to one commit. The installer installs SbatchMan from this folder. | no |
 | `crab-wrappers/` | The wrappers submodule, pinned. | no, except a shared wrapper that goes to the crab-wrappers repository |
 | `.local/` | The filled configs file, `.local/configs.yaml`. | generated |
 

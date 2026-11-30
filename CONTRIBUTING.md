@@ -8,7 +8,7 @@ Send each change to the repository that owns the files.
 | A benchmark's jobs files and plots | this repository | `benchmarks/<benchmark>/` |
 | The Slurm configuration of a cluster | this repository | `configs/<cluster>.yaml` and `site/<cluster>.env` |
 | A bug or feature in `crab` | CRAB | `https://github.com/HLC-Lab/CRAB` |
-| A bug in `sbatchman` | SbatchMan | the SbatchMan repository |
+| A bug in `sbatchman` | SbatchMan | the SbatchMan repository (`sbatchman/` here is a submodule of it) |
 
 ## Add a wrapper
 
@@ -67,8 +67,10 @@ pip install -e ./CRAB pytest pyyaml
 python -m pytest -q
 ```
 
-The output ends with `passed`. The submodules must be checked out: run `git submodule update --init` when `CRAB/` or `crab-wrappers/` is empty.
+The output ends with `passed`. The submodules must be checked out: run `git submodule update --init` when `CRAB/`, `crab-wrappers/` or `sbatchman/` is empty.
 
 ## Change the pinned versions
 
-The submodules point at fixed CRAB and crab-wrappers versions. Do not change them in a pull request. The maintainer updates them, as [RELEASING.md](RELEASING.md) describes.
+The submodules point at fixed CRAB, crab-wrappers and SbatchMan versions. Do not change them in a pull request. The maintainer updates them, as [RELEASING.md](RELEASING.md) describes.
+
+The upstream SbatchMan repository has no `LICENSE` file on GitHub, and its metadata says MIT. Ask its authors before a public release that bundles it.
