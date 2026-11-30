@@ -431,7 +431,7 @@ def test_real_blink_noise_job_gives_one_table_with_the_six_experiment_folders(
         BLINK_NOISE_JOB,
         "blink-noise-4n-1048576B",
         "crab_run_4",
-        64054665,
+        1000001,
         {"nodes": 4, "msgsize": 1048576},
     )
 
@@ -456,7 +456,7 @@ def test_real_blink_noise_job_gives_one_table_with_the_six_experiment_folders(
 
 
 def test_real_qe_alone_job_gives_the_wall_time_columns_then_the_extras(parse: Any) -> None:
-    job = RealJob(QE_ALONE_JOB, "qe-alone-2n", "crab_qe_2", 64054667, {"nodes": 2})
+    job = RealJob(QE_ALONE_JOB, "qe-alone-2n", "crab_qe_2", 1000002, {"nodes": 2})
 
     result = parse(job)
 
