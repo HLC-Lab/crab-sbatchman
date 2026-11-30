@@ -449,6 +449,14 @@ def test_no_forbidden_project_word_or_url():
         assert not FORBIDDEN_URL.search(text), path.name
 
 
+def test_no_dashboard_wording_the_ui_dropped():
+    # The dashboard says "Jobs file settings" and "Shared variables", never these.
+    for path in _all_docs():
+        text = path.read_text()
+        for stale in ("Campaign-wide", "Campaign settings"):
+            assert stale not in text, f"{stale} in {path.name}"
+
+
 def test_the_add_cluster_example_checks_the_host_key_and_uses_the_form_labels():
     connect = (DOCS / "connect.md").read_text()
     assert "| Host key | strict" in connect
@@ -563,7 +571,7 @@ def test_the_guards_catch_what_they_should(tmp_path):
 
 
 def test_the_reference_says_crab_update_stops_in_the_umbrella():
-    # CRAB 1.5.0 refuses inside a superproject; it does not move CRAB off the pin.
+    # CRAB refuses inside a superproject; it does not move CRAB off the pin.
     limits = (DOCS / "reference.md").read_text().split("## Known limits", 1)[1]
     assert "crab update" in limits
     assert "moves CRAB off the pinned commit" not in limits
