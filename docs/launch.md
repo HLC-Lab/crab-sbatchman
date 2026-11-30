@@ -143,6 +143,6 @@ Each job writes to this folder of the benchmark folder:
 SbatchMan/experiments/<cluster>/<config>/<tag>/<timestamp>/
 ```
 
-It holds the job's `stdout.log` and `stderr.log`, and one folder for each experiment. A finished job has a `data_app_0.csv` with rows in its experiment folder.
+It holds the job's `stdout.log` and `stderr.log`, and one folder for each experiment. A finished job has a `data_app_0.csv` with rows in its experiment folder. The plots come from `sbatchman visualize` (port 8765) on your laptop, not from `crab web`.
 
 Next: [Results](results.md).

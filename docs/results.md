@@ -1,6 +1,6 @@
 # Results
 
-Copy the results of finished jobs to your laptop and plot them with `sbatchman visualize`.
+Copy the results of finished jobs to your laptop and plot them with `sbatchman visualize` (port 8765). `crab web` does not plot results.
 
 Run these steps on your laptop, installed as in [Install](install.md#install-on-your-laptop), once at least one job has finished: [Run a benchmark](launch.md#follow-the-jobs) shows how to see that. The first plot needs the whole path: [Install](install.md) on the cluster and the laptop, [Connect](connect.md), [Register Blink](launch.md#register-blink), the [smoke test](launch.md#launch-the-smoke-test) with the status `COMPLETED`, then the fetch in step 2.
 

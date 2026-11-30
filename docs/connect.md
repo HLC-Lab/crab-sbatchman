@@ -70,6 +70,8 @@ user = "<your-user>"
 
 The `name` here is a label too. If your cluster name is not `leonardo`, replace `leonardo` in this block with it. [Results](results.md#fetch-and-plot) shows the same block. SbatchMan matches the `-c` value against it on its copy commands, such as `sbatchman fetch -c leonardo`, and prints it in the headers of their output. It need not equal the dashboard name. The `SBATCHMAN_CLUSTER_NAME` setting that names the cluster in the configs file on the cluster is a separate matter, described in [Configs file](presets.md#another-cluster).
 
+If `remotes-config.toml` already holds old `[[clusters]]` blocks, `sbatchman fetch` fetches every one of them, the stale ones too. In the config folder, run `mkdir -p archive && mv remotes-config.toml archive/` to move the old file into an `archive` folder (`mkdir -p` makes the folder, `mv` moves the file), then save the new block as a new file. Or comment the stale blocks out with `#`. To add or fix a block without editing the file, run `sbatchman remotes-config`: it opens a text interface that edits the same file.
+
 [Results](results.md#fetch-and-plot) tells you to add `fetch_dirs` lines under this block and a `[global]` section to the same file, and shows the finished file. Keep this block: Results adds no second one.
 
 Next: [Run a benchmark](launch.md).
