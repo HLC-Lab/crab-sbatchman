@@ -1,6 +1,6 @@
 # Write the jobs file
 
-A jobs file is the YAML file that SbatchMan launches: which jobs to run, on how many nodes, and what each job runs. Write it by hand on the cluster login node, or in the `crab web` dashboard on your laptop. Both give the same file.
+A jobs file is the YAML file that SbatchMan launches: which jobs to run, on how many nodes, and what each job runs. Write it by hand on the cluster login node, or in the `crab web` dashboard on your laptop. Both give the same file. A file you write by hand on your laptop reaches the cluster with `sbatchman sync`: edit on the laptop, run `sbatchman sync`, launch on the cluster ([Send your edits to the cluster](connect.md#send-your-edits-to-the-cluster)).
 
 ## Before you start
 

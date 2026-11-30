@@ -6,6 +6,7 @@ Run a benchmark that is already supported, Blink first, from registering it to f
 
 - You installed the umbrella on the cluster, as in [Install](install.md#install-on-the-cluster). The installer saved your Slurm account, so no step here asks for it. If you do not remember the account name, [Install](install.md#install-on-the-cluster) shows how to look it up: `saldo -b` on Leonardo, `sacctmgr show assoc user=$USER format=account` elsewhere.
 - You connected the laptop to the cluster, as in [Connect](connect.md). Launching needs no connection. Copying the results does.
+- You edit files such as a jobs file or a wrapper on your laptop? Run `sbatchman sync` there after each edit, then launch here: [Send your edits to the cluster](connect.md#send-your-edits-to-the-cluster) sets it up.
 - You ran `source env.sh` in this shell. Run it again in every new shell, and in every shell after each `./install.sh`: the installer rewrites `env.sh`.
 
 ## Register Blink

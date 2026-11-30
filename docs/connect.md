@@ -3,7 +3,6 @@
 The cluster is registered in two places, because two tools use it. The dashboard keeps its own cluster profile: it browses the wrappers on the cluster and writes jobs files there. It does not launch jobs or show their state; SbatchMan does that on the cluster. SbatchMan reads `remotes-config.toml` and uses it to copy the results to your laptop; the dashboard does not write that file.
 
 Both need the same three values: the address you ssh to, your username there and the port. Replace `<login-host>` with the address and `<your-user>` with the username. Both also need a name for the cluster, a label you choose. The examples use `leonardo`. Install the umbrella on the cluster and on your laptop first, as in [Install](install.md).
-
 Two more placeholders name the umbrella folder, the `crab-sbatchman` folder that `git clone` made. `<umbrella-dir>` is its full path on the cluster. `<laptop-dir>` is its full path on your laptop. To print a full path, run `pwd` inside the folder, on the machine it belongs to. Do not use a relative path: SbatchMan reads a relative local path from the folder where you run the command. A path that starts with `~` is fine.
 
 ## Add the cluster in crab web
@@ -48,17 +47,7 @@ If a profile with that name exists, the form says so under Name and Save stays o
 
 ## Add the cluster to SbatchMan
 
-Save this as `remotes-config.toml` in the SbatchMan config folder on your laptop, or add it by hand to the file if it exists. The folder is `~/.config/sbatchman/` on Linux and `~/Library/Application Support/sbatchman/` on macOS. The install does not create the folder. Create it first, then save the file in it. On Linux this makes the folder, or leaves it as it is when it exists. No output is a good result:
-
-```bash
-mkdir -p ~/.config/sbatchman
-```
-
-On macOS this does the same for the macOS folder. The backslash keeps the space in the name. No output is a good result:
-
-```bash
-mkdir -p ~/Library/Application\ Support/sbatchman
-```
+The laptop install can write this file for you, with the block of the next section as well: see [Send your edits to the cluster](#send-your-edits-to-the-cluster). To write it by hand, save this as `remotes-config.toml` in the SbatchMan config folder on your laptop, or add it to the file if it exists. The folder is `~/.config/sbatchman/` on Linux and `~/Library/Application Support/sbatchman/` on macOS. Make it first when it does not exist: run `mkdir -p ~/.config/sbatchman` on Linux, or `mkdir -p ~/Library/Application\ Support/sbatchman` on macOS (the backslash keeps the space in the name). No output is a good result.
 
 ```toml
 [[clusters]]
@@ -69,9 +58,23 @@ user = "<your-user>"
 ```
 
 The `name` here is a label too. If your cluster name is not `leonardo`, replace `leonardo` in this block with it. [Results](results.md#fetch-and-plot) shows the same block. SbatchMan matches the `-c` value against it on its copy commands, such as `sbatchman fetch -c leonardo`, and prints it in the headers of their output. It need not equal the dashboard name. The `SBATCHMAN_CLUSTER_NAME` setting that names the cluster in the configs file on the cluster is a separate matter, described in [Configs file](presets.md#another-cluster).
-
 If `remotes-config.toml` already holds old `[[clusters]]` blocks, `sbatchman fetch` fetches every one of them, the stale ones too. In the config folder, run `mkdir -p archive && mv remotes-config.toml archive/` to move the old file into an `archive` folder (`mkdir -p` makes the folder, `mv` moves the file), then save the new block as a new file. Or comment the stale blocks out with `#`. To add or fix a block without editing the file, run `sbatchman remotes-config`: it opens a text interface that edits the same file.
 
 [Results](results.md#fetch-and-plot) tells you to add `fetch_dirs` lines under this block and a `[global]` section to the same file, and shows the finished file. Keep this block: Results adds no second one.
+
+## Send your edits to the cluster
+
+Edit the umbrella folder on your laptop, run `sbatchman sync`, then launch on the cluster. `./install.sh --role laptop` asks if you want the sync block shown here added to `remotes-config.toml`: answer yes, then give the cluster name, its address, your user name and the umbrella folder on the cluster (`<umbrella-dir>`). The installer first saves a copy of the file next to it (the name ends with the date and the time) and puts the copy back if the result is not valid TOML. To skip the question, or to answer it with flags, see [Reference](reference.md#installsh).
+
+```toml
+[[clusters.sync_dirs]]
+alias = "umbrella"
+local = "<laptop-dir>"
+remote = "<umbrella-dir>"
+excludes = [".git", "CRAB/.venv", ".local", "CRAB/local/receipts", "benchmarks/*/SbatchMan", "env.sh", "site/local.env", ".wheelhouse", "__pycache__", "*.egg-info"]
+```
+
+The block sits under the `[[clusters]]` block of your cluster, with your real paths. The `excludes` keep what belongs to one machine where it is: `.git`, the virtual environment, `.local`, the receipts, each benchmark's `SbatchMan` folder, and `env.sh` and `site/local.env`, which differ on each machine. In a shell where you ran `source env.sh` and that holds your ssh agent, run `sbatchman sync --dry-run`: it lists the files it would copy and copies none. Then run `sbatchman sync`: it copies them.
+A good result prints `✓ umbrella done`. A line `✗ umbrella failed (rsync exit N)` means the copy failed although the command exits with 0: see [Troubleshooting](troubleshooting.md#results). The sync only adds and updates: `--update` skips a file that is newer on the cluster, and nothing is deleted there. Never pass `-b sftp` for the umbrella: that backend ignores the folder patterns and would copy `CRAB/.venv` and `.local`. SbatchMan falls back to sftp when rsync is not on your `PATH`, so install rsync first.
 
 Next: [Run a benchmark](launch.md).

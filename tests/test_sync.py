@@ -7,6 +7,7 @@ read or written. Standard library and pytest only.
 
 import os
 import pty
+import re
 import shutil
 import subprocess
 import tomllib
@@ -545,3 +546,22 @@ def test_a_sync_flag_means_no_question_even_at_a_terminal(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "[Y/n]" not in result.stdout + result.stderr
     assert len(sync_blocks(parsed(tmp_path), "leonardo")) == 1
+
+
+# ---- the docs teach the same block the installer writes ----
+
+
+def test_the_connect_page_shows_the_block_the_installer_writes():
+    connect = (REPO / "docs" / "connect.md").read_text()
+    shown = re.search(r"```toml\n(\[\[clusters\.sync_dirs\]\]\n.*?)```", connect, flags=re.DOTALL)
+    assert shown, "connect.md has no [[clusters.sync_dirs]] block"
+    (block,) = tomllib.loads(shown.group(1))["clusters"]["sync_dirs"]
+    assert block["alias"] == "umbrella"
+    assert block["excludes"] == EXCLUDES
+    # The wrapper copy is the sync, not a hand-typed ssh and rsync pair.
+    benchmarks = (REPO / "docs" / "benchmarks.md").read_text()
+    assert "rsync -a CRAB/local/wrappers" not in benchmarks
+    assert "sbatchman sync" in benchmarks
+    # SbatchMan's --cluster flag does not pick the configs block yet, so no page teaches it.
+    for page in (REPO / "docs").glob("*.md"):
+        assert not re.search(r"sbatchman [^\n`]*--cluster", page.read_text()), page.name

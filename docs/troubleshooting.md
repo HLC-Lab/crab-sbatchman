@@ -284,7 +284,7 @@ A folder you made yourself needs one: [Use the shared parser](plots.md#use-the-s
 
 ### "✗ ? failed (rsync exit N)"
 
-`sbatchman fetch` prints this for a `[[clusters.fetch_dirs]]` block that failed. The `?` is the block's `alias`, which a block without one shows as `?`. rsync prints its reason in the lines before it. Check that `ssh <your-user>@<login-host>` works from the same shell and that `remote` is a folder that exists on the cluster. Login nodes rotate, and a node that answers with a new host key stops the fetch the same way.
+`sbatchman fetch` prints this for a `[[clusters.fetch_dirs]]` block that failed. The `?` is the block's `alias`, which a block without one shows as `?`. rsync prints its reason in the lines before it. Check that `ssh <your-user>@<login-host>` works from the same shell and that `remote` is a folder that exists on the cluster. Login nodes rotate, and a node that answers with a new host key stops the fetch the same way. `sbatchman sync` prints `✗ umbrella failed (rsync exit N)` for the sync block in the same case: check the same two things, and that you can write to the `remote` folder of the sync block. The command exits with 0 either way, so read its lines.
 
 ### "parser: ...: file skipped (no data rows)"
 

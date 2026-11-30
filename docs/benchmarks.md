@@ -96,18 +96,17 @@ To share the wrapper, send the wrapper folder with its real sample folder as a p
 
 ## Copy the wrapper to the cluster
 
-Skip this when you wrote the wrapper on the cluster. Otherwise run these two lines on the laptop, in the umbrella folder. Replace `<login-host>`, `<your-user>` and `<umbrella-dir>` as in [Connect](connect.md). The first line makes the folder `CRAB/local/wrappers` on the cluster, which a fresh install does not have. The second copies the folder `myapp` with its `samples/` into it:
+Skip this when you wrote the wrapper on the cluster. Otherwise run this on the laptop, in a shell where you ran `source env.sh`. The wrapper folder `CRAB/local/wrappers/myapp` is inside the umbrella folder, so the sync block of [Send your edits to the cluster](connect.md#send-your-edits-to-the-cluster) pushes it, with its `samples/`, and makes the folders it needs on the cluster:
 
 ```bash
-ssh <your-user>@<login-host> 'mkdir -p <umbrella-dir>/CRAB/local/wrappers'
-rsync -a CRAB/local/wrappers/myapp <your-user>@<login-host>:<umbrella-dir>/CRAB/local/wrappers/
+sbatchman sync
 ```
 
-The quotes keep your laptop's shell from expanding a `~` in `<umbrella-dir>`. `rsync` prints nothing when it works. `ssh` can print the cluster's login banner. Copying again overwrites edits made on the cluster: edit the wrapper on the laptop and copy it again, or edit it only on the cluster. On the cluster, in a shell where you ran `source env.sh`, run `crab wrappers test myapp --strict`: a good result is `1 ok, 0 failed`.
+A good result prints `✓ umbrella done`. The sync skips a file that is newer on the cluster and deletes nothing there: edit the wrapper on the laptop and sync again, or edit it only on the cluster. On the cluster, in a shell where you ran `source env.sh`, run `crab wrappers test myapp --strict`: a good result is `1 ok, 0 failed`.
 
 ## Register the binary
 
-Record where the binary lives on this cluster. Run it on the login node, where the path exists: the command refuses a path that does not exist here. The receipt is a file in `CRAB/local/receipts/` of the machine where the command ran, and the rsync step of [Copy the wrapper to the cluster](#copy-the-wrapper-to-the-cluster) does not carry it. Run `crab receipts set` on the cluster, also when you wrote the wrapper on your laptop. Add `--allow-missing` to record a path that is not there yet, such as a binary you build later. CRAB then saves the path without checking it.
+Record where the binary lives on this cluster. Run it on the login node, where the path exists: the command refuses a path that does not exist here. The receipt is a file in `CRAB/local/receipts/` of the machine where the command ran, and the sync of [Copy the wrapper to the cluster](#copy-the-wrapper-to-the-cluster) does not carry it: the sync block excludes `CRAB/local/receipts`. Run `crab receipts set` on the cluster, also when you wrote the wrapper on your laptop. Add `--allow-missing` to record a path that is not there yet, such as a binary you build later. CRAB then saves the path without checking it.
 
 ```bash
 crab receipts set myapp --binary /path/to/myapp --pre-run "module load openmpi"
