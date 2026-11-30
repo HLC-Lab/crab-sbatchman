@@ -131,7 +131,7 @@ The dashboard writes the same file into a benchmark folder of the umbrella on th
 2. Type the campaign name in the field next to **Save**. The file is that name in lower case with dashes, such as `myapp-scaling.yaml`.
 3. Under **Write to cluster**, pick the cluster. In **Benchmark folder**, pick a folder of `benchmarks/`, or type a new name to make one. Empty uses the first folder.
 4. In **Group**, fill **Tag**, **SbatchMan config**, **Nodes** and **Processes per node**. They write `tag`, `config`, `"numnodes"` and `"ppn"`. The config field suggests the names in `.local/configs.yaml`, the one name the installer writes ([Another cluster](presets.md#another-cluster)).
-5. In the **Variables** card, press **+ Add variable** under **This group** for one group or under **Campaign-wide** for every group. Give a name and comma-separated values. They write `variables`.
+5. In the **Variables** card, press **+ Add variable** under **This group**, give a name and comma-separated values. They write `variables`. A variable that every group shares is edited once, under **Shared variables** in **Jobs file settings**: each group lists it read-only, and **Replace for this group** copies it into the group's own list.
 6. Under **Experiment**, press **+ Add app**, then **Choose wrapper…**, pick a wrapper and write its args. They write `"path"` and `"args"`. The app's **collect metrics**, **Starts** and **Ends** write `"collect"`, `"start"` and `"end"`. **+ Add attribute** sets a key the wrapper reads. Press **+** beside **Groups** for another group.
 7. Press **Write files**. If a problem count shows beside it, press the count to see what blocks the write. The page then shows the path it wrote.
 8. On the cluster, follow [Check the file](#check-the-file). If the page said `New folder`, the `./install.sh` run is required: it makes the folder a SbatchMan project.
@@ -139,6 +139,6 @@ The dashboard writes the same file into a benchmark folder of the umbrella on th
 ![The SbatchMan page with a campaign ready to write](img/dashboard-campaign.png)
 ![The write panel and the notice after a write into a new folder](img/dashboard-written.png)
 
-The file starts with `configs: ../../.local/configs.yaml`, for every cluster (see [Another cluster](presets.md#another-cluster)). Fill **Configs file** under **Campaign settings** only to name another configs file. A group with a shell variable such as `$CRAB_ROOT` in a wrapper attribute gets an unquoted `<<JSON` heredoc, so the shell expands it.
+The file starts with `configs: ../../.local/configs.yaml`, for every cluster (see [Another cluster](presets.md#another-cluster)). Fill **Configs file** under **Jobs file settings** only to name another configs file. The same card has two checkboxes, both checked: **Keep run files** and **Save app output**. Unchecking one writes `"retain_files": false` or `"save_app_output": false` into every group. The QE examples set `"retain_files": false`, so uncheck **Keep run files** for a QE campaign. A group with a shell variable such as `$CRAB_ROOT` in a wrapper attribute gets an unquoted `<<JSON` heredoc, so the shell expands it.
 
 Next: [Run a benchmark](launch.md).
