@@ -15,7 +15,7 @@ git clone --recurse-submodules https://github.com/HLC-Lab/crab-sbatchman.git
 |---|---|
 | [Start here](docs/index.md) | What is this repo, and which page do I read first? |
 | [Install](docs/install.md) | How do I install the umbrella on the cluster and on my laptop? |
-| [Connect](docs/connect.md) | How do I tell the dashboard and SbatchMan where the cluster is? |
+| [Connect](docs/connect.md) | How do I tell SbatchMan where the cluster is? |
 | [Run a benchmark](docs/launch.md) | How do I register Blink, launch its jobs and follow them? |
 | [Wrap and register your benchmark](docs/benchmarks.md) | How do I make my own application's output and binary known to the jobs? |
 | [Write the jobs file](docs/campaigns.md) | How do I describe the jobs a benchmark runs? |

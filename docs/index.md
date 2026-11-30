@@ -22,7 +22,7 @@ Or add your own application, with a wrapper and a jobs file.
 ## Reading order
 
 1. [Install](install.md): put the umbrella on the cluster and on your laptop.
-2. [Connect](connect.md): tell the dashboard and SbatchMan where the cluster is.
+2. [Connect](connect.md): tell SbatchMan where the cluster is, to copy your edits there and the results back.
 3. [Run a benchmark](launch.md): submit the jobs of a benchmark. Blink needs [registering](launch.md#register-blink) first.
 4. Add your benchmark: [Wrap and register your benchmark](benchmarks.md), then [Write the jobs file](campaigns.md).
 5. [Results](results.md): copy the results to your laptop and plot them with `sbatchman visualize` (port 8765), not with `crab web`.

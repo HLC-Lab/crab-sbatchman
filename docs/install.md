@@ -1,6 +1,6 @@
 # Install
 
-Install the umbrella twice: on the cluster login node, where the jobs run, and on your laptop, where you plot the results and run the dashboard. The laptop install, and starting the dashboard in step 1 of [Connect](connect.md#add-the-cluster-in-crab-web), need nothing on the cluster. Adding the cluster to the dashboard does.
+Install the umbrella twice: on the cluster login node, where the jobs run, and on your laptop, where you plot the results and run the dashboard. The laptop install, and starting the dashboard in step 1 of [Write the jobs file](campaigns.md#in-the-dashboard), need nothing on the cluster. Sending a jobs file there does.
 
 ## Before you start
 

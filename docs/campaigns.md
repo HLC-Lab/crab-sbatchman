@@ -1,6 +1,6 @@
 # Write the jobs file
 
-A jobs file is the YAML file that SbatchMan launches: which jobs to run, on how many nodes, and what each job runs. Write it by hand on the cluster login node, or in the `crab web` dashboard on your laptop. Both give the same file. A file you write by hand on your laptop reaches the cluster with `sbatchman sync`: edit on the laptop, run `sbatchman sync`, launch on the cluster ([Send your edits to the cluster](connect.md#send-your-edits-to-the-cluster)).
+A jobs file is the YAML file that SbatchMan launches: which jobs to run, on how many nodes, and what each job runs. Write it by hand, or in the `crab web` dashboard on your laptop. Both give the same file. A file you write on your laptop reaches the cluster with `sbatchman sync`: edit on the laptop, run `sbatchman sync`, launch on the cluster ([Send your edits to the cluster](connect.md#send-your-edits-to-the-cluster)).
 
 ## Before you start
 
@@ -125,20 +125,45 @@ Run the dry run on the cluster only. On a laptop it stops with `Configuration fi
 
 ## In the dashboard
 
-The dashboard writes the same file into a benchmark folder of the umbrella on the cluster, and keeps a copy on your laptop. It does not launch the jobs. Each field writes a key of [the tables](#change-the-keys), whose rows say what the key means.
+The dashboard writes the same file into a benchmark folder of the umbrella on your laptop. It does not connect to the cluster, sync or launch: after a save it shows the commands to run. Each field writes a key of [the tables](#change-the-keys), whose rows say what the key means.
 
-1. In `crab web` on your laptop, connect the cluster as in [Connect](connect.md#add-the-cluster-in-crab-web), then open **SbatchMan**.
-2. Type the campaign name in the field next to **Save**. The file is that name in lower case with dashes, such as `myapp-scaling.yaml`.
-3. Under **Write to cluster**, pick the cluster. In **Benchmark folder**, pick a folder of `benchmarks/`, or type a new name to make one. Empty uses the first folder.
-4. In **Group**, fill **Tag**, **SbatchMan config**, **Nodes** and **Processes per node**. They write `tag`, `config`, `"numnodes"` and `"ppn"`. The config field suggests the names in `.local/configs.yaml`, the one name the installer writes ([Another cluster](presets.md#another-cluster)).
+1. On your laptop, not on the cluster, start the dashboard in the umbrella folder (`crab-sbatchman`):
+
+   ```bash
+   source env.sh
+   crab web
+   ```
+
+   `source env.sh` puts `crab` on your path and sets `CRAB_UMBRELLA_ROOT`, the folder the dashboard writes into. `crab web` keeps running in that terminal; stop it with Ctrl-C. It prints `[*] CRAB web dashboard → http://127.0.0.1:8899  (Ctrl-C to stop)` and tries to open your browser. If no browser opens, open `http://127.0.0.1:8899` yourself. The dashboard answers only on your own machine, but it has no login: on a computer shared with other people, anyone logged in there could write files into your umbrella folder. Run it on a computer that only you use. Started from another folder, the page says `Start crab web from the umbrella folder (run source env.sh first).` and **Save jobs file**, **Open…** and **Configs** stay off.
+
+2. Open **SbatchMan**. Type the name in **Jobs file name**. The file is that name in lower case with dashes, such as `myapp-scaling.yaml`.
+3. In **Benchmark folder**, pick a folder of `benchmarks/`, or type a new name to make one. Empty uses the first folder.
+4. In **Group**, fill **Tag**, **SbatchMan config**, **Nodes** and **Processes per node**. They write `tag`, `config`, `"numnodes"` and `"ppn"`. The config field suggests the config names of `configs/clusters.yaml`. The **Edit configs** link under it opens the [Configs tab](#edit-the-configs).
 5. In the **Variables** card, press **+ Add variable** under **This group**, give a name and comma-separated values. They write `variables`. A variable that every group shares is edited once, under **Shared variables** in **Jobs file settings**: each group lists it read-only, and **Replace for this group** copies it into the group's own list.
-6. Under **Experiment**, press **+ Add app**, then **Choose wrapper…**, pick a wrapper and write its args. They write `"path"` and `"args"`. The app's **collect metrics**, **Starts** and **Ends** write `"collect"`, `"start"` and `"end"`. **+ Add attribute** sets a key the wrapper reads. Press **+** beside **Groups** for another group.
-7. Press **Write files**. If a problem count shows beside it, press the count to see what blocks the write. The page then shows the path it wrote.
-8. On the cluster, follow [Check the file](#check-the-file). If the page said `New folder`, the `./install.sh` run is required: it makes the folder a SbatchMan project.
+6. Under **Experiment**, press **+ Add app**, then **Choose wrapper…**, pick a wrapper and write its args. They write `"path"` and `"args"`. The list shows the wrappers of your laptop, and **Registered only** hides those with no program registered on it. A wrapper that is not registered can still be chosen: the cluster has its own receipt ([Wrap and register your benchmark](benchmarks.md)). **Register binary** on a row registers it on your laptop. The app's **collect metrics**, **Starts** and **Ends** write `"collect"`, `"start"` and `"end"`. **+ Add attribute** sets a key the wrapper reads. Press **+** beside **Groups** for another group.
+7. Press **Save jobs file**. If a problem count shows beside it, press the count to see what blocks the save. If the file exists, the page asks before it replaces it. The page then shows `Saved to benchmarks/<benchmark>/<job>.yaml` and the next steps, as in [Send the file to the cluster](#send-the-file-to-the-cluster).
 
-![The SbatchMan page with a campaign ready to write](img/dashboard-campaign.png)
-![The write panel and the notice after a write into a new folder](img/dashboard-written.png)
+![The SbatchMan page with a jobs file ready to save](img/dashboard-campaign.png)
+![The notice after a save into a new folder](img/dashboard-written.png)
 
-The file starts with `configs: ../../.local/configs.yaml`, for every cluster (see [Another cluster](presets.md#another-cluster)). Fill **Configs file** under **Jobs file settings** only to name another configs file. The same card has two checkboxes, both checked: **Keep run files** and **Save app output**. Unchecking one writes `"retain_files": false` or `"save_app_output": false` into every group. The QE examples set `"retain_files": false`, so uncheck **Keep run files** for a QE campaign. A group with a shell variable such as `$CRAB_ROOT` in a wrapper attribute gets an unquoted `<<JSON` heredoc, so the shell expands it.
+The file starts with `configs: ../../.local/configs.yaml`, for every cluster (see [Another cluster](presets.md#another-cluster)). Fill **Configs file** under **Jobs file settings** only to name another configs file. The same card has two checkboxes, both checked: **Keep run files** and **Save app output**. Unchecking one writes `"retain_files": false` or `"save_app_output": false` into every group. The QE examples set `"retain_files": false`, so uncheck **Keep run files** for a QE jobs file. A group with a shell variable such as `$CRAB_ROOT` in a wrapper attribute gets an unquoted `<<JSON` heredoc, so the shell expands it.
+
+To change a file you saved, press **Open…** next to **Jobs file name**. It lists the `benchmarks/*/*.yaml` files of your umbrella. Pick one to load it. The editor opens only files it can write back unchanged. For any other file the list says `Cannot open:` and the reason, such as a key the editor does not know. Edit that file by hand, as in [By hand](#by-hand).
+
+### Send the file to the cluster
+
+After a save the page lists three steps, and the dashboard runs none of them. Run them in the umbrella folder:
+
+1. On your laptop, `sbatchman sync` copies your edits to the cluster ([Send your edits to the cluster](connect.md#send-your-edits-to-the-cluster)).
+2. On the cluster, run `./install.sh` once for a new folder. The page says `New folder` then. The installer makes the folder a SbatchMan project, which `sbatchman launch` needs ([Check the file](#check-the-file)).
+3. On the cluster, run `cd benchmarks/<benchmark> && sbatchman launch -f <job>.yaml --dry-run`. The dry run lists what SbatchMan would submit and submits nothing. Run it again without `--dry-run` to launch.
+
+### Edit the configs
+
+The **Configs** tab edits `configs/clusters.yaml`, the file that holds the configs a jobs file names. It has one tab for each cluster. Each config has a form for its name, nodes, GPUs per node, time, partition and QoS (when the block uses them), exclusive nodes, modules and environment. A value that holds a token such as `<YOUR_ACCOUNT>` is read-only: `./install.sh` fills it. Comments in the file stay. **+ Add config** adds a config, **Save configs** writes the file. **+ Add cluster** asks for a cluster name, a partition and a QoS. It writes a block with no configs, and a `site/<cluster>.env` file with the partition and the QoS.
+
+![The Configs tab with a cluster block](img/dashboard-configs.png)
+
+After a save the page lists the next steps. For a new cluster: run `sbatchman sync` on your laptop, then `./install.sh --cluster <cluster>` on the cluster. The installer fills the tokens and refreshes `.local/configs.yaml` there ([Configs file](presets.md)).
 
 Next: [Run a benchmark](launch.md).

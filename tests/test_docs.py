@@ -32,7 +32,7 @@ PAGE_CAPS = {
     "install": 85,
     "connect": 80,
     "benchmarks": 149,
-    "campaigns": 144,
+    "campaigns": 169,
     "launch": 150,
     "results": 100,
     "troubleshooting": 300,
@@ -450,21 +450,28 @@ def test_no_forbidden_project_word_or_url():
 
 
 def test_no_dashboard_wording_the_ui_dropped():
-    # The dashboard says "Jobs file settings" and "Shared variables", never these.
+    # The dashboard says "Jobs file settings", "Shared variables" and "Save jobs file", never these. It also has no
+    # Remotes page, Connect step or Write files button any more: it works on the umbrella folder of the laptop.
+    stale_words = (
+        "Campaign-wide", "Campaign settings", "Campaign name", "Write files", "Write to cluster",
+        "Remotes", "Add cluster form", "Install CRAB",
+    )  # fmt: skip
     for path in _all_docs():
         text = path.read_text()
-        for stale in ("Campaign-wide", "Campaign settings"):
+        for stale in stale_words:
             assert stale not in text, f"{stale} in {path.name}"
 
 
-def test_the_add_cluster_example_checks_the_host_key_and_uses_the_form_labels():
+def test_connect_is_about_sbatchman_and_the_dashboard_keeps_no_cluster_profile():
     connect = (DOCS / "connect.md").read_text()
-    assert "| Host key | strict" in connect
-    assert "| Host key | insecure" not in connect
-    assert "| Auth | agent (ssh-agent / cert) |" in connect
-    # The one place that tells when `insecure` is acceptable also warns about `password`.
+    assert "## Add the cluster in crab web" not in connect
+    assert "| Host key |" not in connect and "| Auth |" not in connect
+    assert "## Add the cluster to SbatchMan" in connect and "## Send your edits to the cluster" in connect
+    assert "cluster profile" not in "\n".join(path.read_text().lower() for path in _all_docs())
+    # Host keys matter to the ssh that `sbatchman sync` and `sbatchman fetch` use.
     limits = (DOCS / "reference.md").read_text().split("## Known limits", 1)[1]
-    assert "`insecure`" in limits and "`password`" in limits
+    assert "known_hosts" in limits and "sbatchman sync" in limits
+    assert "`insecure`" not in limits and "`password`" not in limits
 
 
 def test_no_unfinished_marker_in_any_page():
@@ -514,11 +521,37 @@ def test_no_personal_word():
             assert word not in text, f"{word!r} in {path.name}"
 
 
-def test_the_connect_step_says_to_run_crab_web_on_the_laptop():
-    # Any other user of a shared machine can read the dashboard token over loopback.
-    connect = (DOCS / "connect.md").read_text()
-    step = connect.split("## Add the cluster in crab web", 1)[1].split("2. Open", 1)[0]
+def test_the_dashboard_step_says_to_run_crab_web_on_the_laptop_from_the_umbrella():
+    # Any other user of a shared machine can reach the dashboard over loopback and write into the clone.
+    section = _section((DOCS / "campaigns.md").read_text(), "In the dashboard")
+    step = section.split("2. Open", 1)[0]
     assert "on your laptop" in step and "not on the cluster" in step
+    assert "source env.sh" in step and "CRAB_UMBRELLA_ROOT" in step and "crab web" in step
+    assert "no login" in step
+
+
+def test_the_dashboard_section_names_the_save_open_next_steps_and_configs_tab():
+    section = _section((DOCS / "campaigns.md").read_text(), "In the dashboard")
+    for label in ("Jobs file name", "Save jobs file", "Open…", "Edit configs", "Configs", "+ Add cluster"):
+        assert f"**{label}**" in section, label
+    # The three steps the page shows after a save, in order.
+    sync = section.index("`sbatchman sync`")
+    install = section.index("`./install.sh`")
+    dry = section.index("sbatchman launch -f <job>.yaml --dry-run")
+    assert sync < install < dry
+    assert "`./install.sh --cluster <cluster>`" in section
+    assert "`site/<cluster>.env`" in section
+    for image in ("dashboard-campaign.png", "dashboard-written.png", "dashboard-configs.png"):
+        assert f"](img/{image})" in section, image
+        assert (DOCS / "img" / image).is_file(), image
+    # The Remotes page is gone, and its screenshot with it.
+    assert not (DOCS / "img" / "add-cluster.png").exists()
+
+
+def test_the_glossary_jobs_file_row_keeps_the_sbatchman_campaign_warning():
+    row = next(cells for cells in _table_rows((DOCS / "glossary.md").read_text(), "Word") if cells[0] == "Jobs file")
+    assert "`sbatchman campaign`" in row[1] and "`sbatchman campaign-tui`" in row[1]
+    assert "campaign" not in {cells[0].lower() for cells in _table_rows((DOCS / "glossary.md").read_text(), "Word")}
 
 
 def test_every_top_level_tracked_path_is_named():
@@ -638,7 +671,7 @@ def test_the_writing_rule_checks_catch_what_they_should():
     )
     assert len(bold_lead_problems(bad_bold)) == 4
     good_bold = (
-        "- Open **Remotes** and press **+ Add cluster**.\n"
+        "- Open **SbatchMan** and press **Save jobs file**.\n"
         "2. Press **Save** now.\n"
         "**Bold** at the start of a paragraph: fine.\n"
         "```\n- **Label:** text\n```\n"
@@ -667,7 +700,7 @@ def test_the_page_caps_hold_and_never_loosen():
         "install": 85,
         "connect": 80,
         "benchmarks": 149,
-        "campaigns": 144,
+        "campaigns": 169,
         "launch": 150,
         "results": 100,
         "troubleshooting": 300,
@@ -1235,7 +1268,7 @@ def test_every_glossary_term_is_used_in_the_docs():
 def test_the_glossary_defines_the_words_the_docs_use_without_explaining():
     terms = {term.lower() for term in _glossary_terms()}
     wanted = {
-        "umbrella", "campaign", "jobs file", "tag", "receipt", "wrapper", "cluster profile", "login node",
+        "umbrella", "jobs file", "tag", "receipt", "wrapper", "login node",
         "slurm account", "sbatchman project", "fetch", "dashboard", "config", "configs file", "self-check",
     }  # fmt: skip
     assert sorted(wanted - terms) == []
