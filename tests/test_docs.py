@@ -1031,7 +1031,10 @@ def test_the_presets_page_has_the_another_cluster_section_and_does_not_edit_the_
         'no block named $CLUSTER_NAME in configs/clusters.yaml',
     ):
         assert line in script, line
-    assert "is not read" in section
+    for phrase in ("./install.sh --cluster <cluster>", "site/<cluster>.env", "no block named", ".local/configs.leonardo.yaml", "mv .local/configs.leonardo.yaml .local/archive/"):
+        assert phrase in section, phrase
+    # The skeleton the section sends the reader to copy is at the bottom of the template.
+    assert "\n# naxos:\n" in (ROOT / "configs" / "clusters.yaml").read_text()
     # The Leonardo-specific entries the section sends the reader to change are in the shipped template.
     template = (ROOT / "configs" / "clusters.yaml").read_text()
     for entry in ("CRAB_SYSTEM", "CRAB_IB_DEVICES", "UCX_IB_SL", "NCCL_IB_SL", 'name: "crab_run_{nodes}"'):

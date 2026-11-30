@@ -60,7 +60,7 @@ It ends by printing the paths of `crab` and `sbatchman`.
 | `env.sh` | The environment for your role. | generated |
 | `benchmarks/` | One folder per benchmark: jobs files, parser, plots. | yes |
 | `benchmarks/<benchmark>/SbatchMan/` | The SbatchMan project of the benchmark: records and results. | generated |
-| `configs/` | The template of the SbatchMan configs file (`clusters.yaml`). | yes |
+| `configs/` | The template of the SbatchMan configs file (`clusters.yaml`), one block for each cluster. | yes |
 | `site/leonardo.env` | Shared site settings. | no |
 | `site/local.env` | Your site settings. | yes |
 | `templates/` | Commented template of a jobs file and the CRAB config it writes. | no |

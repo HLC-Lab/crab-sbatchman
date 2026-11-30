@@ -42,13 +42,14 @@ The tests in `tests/test_benchmarks.py` run `crab validate` on every combination
 
 ## Add a configs file
 
-A configs file describes one cluster: the Slurm partition, the quality of service, the modules and the `crab` paths.
+`configs/clusters.yaml` is one template with one block for each cluster: the Slurm partition, the quality of service, the modules and the `crab` paths. A new cluster is one more block, not one more file.
 
-1. Copy `configs/clusters.yaml` to `configs/<cluster>.yaml`.
-2. Keep the placeholders `<YOUR_ACCOUNT>`, `<SLURM_PARTITION>`, `<SLURM_QOS>` and `<CRAB_DIR>`. The installer fills them into `.local/`, which git ignores. A token in capitals that is not on this list makes it stop.
-3. Copy `site/leonardo.env` to `site/<cluster>.env` and set the partition, the quality of service and the cluster name.
+1. Add a block at the left margin of `configs/clusters.yaml`. Start from the commented skeleton at the bottom of the file and give the block the name of the cluster.
+2. Keep the placeholders `<YOUR_ACCOUNT>`, `<SLURM_PARTITION>`, `<SLURM_QOS>` and `<CRAB_DIR>`. The installer fills them into `.local/configs.yaml`, which git ignores. A token in capitals that is not on this list makes it stop.
+3. Copy `site/leonardo.env` to `site/<cluster>.env` and set the partition and the quality of service.
+4. Install with `./install.sh --cluster <cluster>`. The installer stops if the block or `site/<cluster>.env` is missing.
 
-Today `install.sh` reads only `configs/clusters.yaml` and `site/leonardo.env`. The files for a second cluster are not read until the installer takes the cluster name as a variable. A partner who runs another cluster in their own checkout reads [Another cluster](docs/presets.md#another-cluster).
+A partner who runs another cluster in their own checkout reads [Another cluster](docs/presets.md#another-cluster).
 
 Never write a real account, user name or host name in a tracked file.
 

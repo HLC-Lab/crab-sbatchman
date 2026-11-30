@@ -78,6 +78,6 @@ On a laptop, run `./install.sh --role laptop` instead: a bare `./install.sh` run
 
 The installer rewrites `env.sh`, so run `source env.sh` again in every shell after it.
 
-If you edited `configs/clusters.yaml` for another cluster, `git pull` can stop on that file: [Configs file](presets.md) gives the steps.
+If you added a block to `configs/clusters.yaml` for another cluster, `git pull` can stop on that file: [Configs file](presets.md) gives the steps.
 
 Do not run `crab update` in the umbrella: it pins CRAB and the wrappers to tested commits.
