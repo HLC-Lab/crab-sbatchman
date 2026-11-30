@@ -2,7 +2,7 @@
 
 The configs file tells SbatchMan what to ask Slurm for: partition, time limit, modules and environment of each job. The umbrella ships one template, with a block for Leonardo. SbatchMan reads more (a `scheduler` in each config, `per_cluster` and `map` variables, the `pbs` and `local` schedulers). The tables here cover what a Slurm config of the umbrella uses.
 
-The template is `configs/clusters.yaml`, one block for each cluster. `./install.sh` fills its tokens and writes the copy `.local/configs.yaml`, which every jobs file loads with `configs: ../../.local/configs.yaml`. Edit the template, never the filled copy: the next install overwrites the copy. After each edit, refill the copy on the cluster (for a cluster other than `leonardo`, add `--cluster <cluster>`, as in [Another cluster](#another-cluster)). A good result ends with `install.sh: all checks passed`.
+The template is `configs/clusters.yaml`, one block for each cluster. `./install.sh` fills its tokens and writes the copy `.local/configs.yaml`, which every jobs file loads with `configs: ../../.local/configs.yaml`. Edit the template, never the filled copy: the next install overwrites the copy. After each edit, refill the copy on the cluster (for a cluster other than `leonardo`, the first install used `--cluster <cluster>`, as in [Another cluster](#another-cluster), and later runs keep it). A good result ends with `install.sh: all checks passed`.
 
 ```bash
 ./install.sh
@@ -101,7 +101,7 @@ Run these steps on the login node of the new cluster, in the umbrella clone ther
    source env.sh
    ```
 
-   A later `./install.sh` without `--cluster` takes the name from your shell, which `source env.sh` set. In a new shell, pass `--cluster` again, or write the line `SBATCHMAN_CLUSTER_NAME="<cluster>"` in `site/local.env`. With no block of that name the installer stops before it writes anything and prints `no block named mycluster in configs/clusters.yaml`.
+   The installer saves the name in `site/local.env`, like the account, so a later `./install.sh` in a new shell needs no `--cluster`. With no block of that name the installer stops before it writes anything and prints `no block named mycluster in configs/clusters.yaml`.
 4. Read the lines Slurm will get, as in step 4 of [Add your config](#add-your-config). In `benchmarks/blink`, run the dry run of [Launch the smoke test](launch.md#launch-the-smoke-test), then run `grep SBATCH SbatchMan/configs/<cluster>/crab_run_2.sh`. A good result holds your partition, account and QOS.
 
 The filled copy keeps every block of the template with the same filled values. SbatchMan loads only the block named by `SBATCHMAN_CLUSTER_NAME`, so the other blocks are never read. If the name matches no block, SbatchMan stops with `No configurations found for cluster`. The dashboard profile name and the `name` of the `[[clusters]]` block in `remotes-config.toml` are labels: the dashboard reads the first `.local/configs.*.yaml` in the profile's install dir on the cluster, over the connection (the laptop has no `.local/`), whatever the profile is called, and `sbatchman fetch` takes its folders from `fetch_dirs`. Using the cluster name for both keeps one name to remember.

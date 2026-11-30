@@ -123,9 +123,10 @@ def test_env_sh_exports_the_umbrella_root_in_both_roles(tmp_path):
     assert f"ROOT=[{root}]" in result.stdout.splitlines()
 
 
-def test_real_site_env_declares_the_cluster_name():
+def test_real_site_env_does_not_declare_the_cluster_name():
+    # The name lives in --cluster, the shell or site/local.env, never in a tracked site file.
     repo = Path(__file__).resolve().parent.parent
-    assert 'SBATCHMAN_CLUSTER_NAME="leonardo"' in (repo / "site" / "leonardo.env").read_text()
+    assert "SBATCHMAN_CLUSTER_NAME" not in (repo / "site" / "leonardo.env").read_text()
 
 
 def test_laptop_role_sets_the_dashboard_port_and_no_cluster_name(tmp_path):

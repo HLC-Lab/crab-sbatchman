@@ -1547,3 +1547,63 @@ def test_a_second_run_for_another_cluster_changes_no_file(tmp_path):
     assert hashes(root) == before
     for path, stamp in stamps.items():
         assert (path.stat().st_mtime_ns, path.read_bytes()) == stamp
+
+
+def name_lines(root: Path) -> list[str]:
+    text = (root / "site" / "local.env").read_text()
+    return [line for line in text.splitlines() if line.startswith("SBATCHMAN_CLUSTER_NAME=")]
+
+
+def test_a_later_run_in_a_fresh_shell_keeps_the_cluster_of_the_flag(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    first = run_install(root, "--cluster", "naxos", "--account", "TESTACCT", "--no-check")
+    assert first.returncode == 0, first.stderr
+    second = run_install(root, "--no-check")
+    assert second.returncode == 0, second.stderr
+    assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="naxos"'
+    assert "naxospart" in configs_of(root)
+    assert "testpart" not in configs_of(root)
+
+
+def test_the_cluster_flag_is_saved_once_and_replaced_by_the_next_flag(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    first = run_install(root, "--cluster", "naxos", "--account", "TESTACCT", "--no-check")
+    assert first.returncode == 0, first.stderr
+    assert name_lines(root) == ['SBATCHMAN_CLUSTER_NAME="naxos"']
+    second = run_install(root, "--cluster", "leonardo", "--no-check")
+    assert second.returncode == 0, second.stderr
+    assert name_lines(root) == ['SBATCHMAN_CLUSTER_NAME="leonardo"']
+    assert (root / "site" / "local.env").read_text().count('SLURM_ACCOUNT="TESTACCT"') == 1
+
+
+def test_a_run_without_the_flag_saves_no_cluster_name(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    result = run_install(
+        root, "--account", "TESTACCT", "--no-check", env_extra={"SBATCHMAN_CLUSTER_NAME": "naxos"}
+    )
+    assert result.returncode == 0, result.stderr
+    assert name_lines(root) == []
+
+
+def test_a_failing_run_saves_no_cluster_name(tmp_path):
+    (tmp_path / "a").mkdir()
+    root = make_umbrella(tmp_path / "a")
+    _write(root / "site" / "naxos.env", NAXOS_SITE_ENV)
+    result = run_install(root, "--cluster", "naxos", "--account", "TESTACCT")
+    assert result.returncode != 0
+    assert not (root / "site" / "local.env").exists()
+    (tmp_path / "b").mkdir()
+    root = make_two_cluster_umbrella(tmp_path / "b")
+    rejecting = sacctmgr_stub(tmp_path, ["other"])
+    refused = run_install(root, "--cluster", "naxos", "--account", "proj", path_prefix=rejecting)
+    assert refused.returncode == 1
+    assert not (root / "site" / "local.env").exists()
+
+
+def test_a_dry_run_with_the_cluster_flag_writes_no_file(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    before = listing(root)
+    result = run_install(root, "--cluster", "naxos", "--account", "TESTACCT", "--dry-run")
+    assert result.returncode == 0, result.stderr
+    assert listing(root) == before
+    assert not (root / "site" / "local.env").exists()

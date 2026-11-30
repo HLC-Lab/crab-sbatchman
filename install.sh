@@ -17,7 +17,8 @@ Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
                    laptop: CRAB with the web dashboard and SbatchMan with its plots.
   --cluster NAME   the cluster this install is for (cluster role): it picks site/NAME.env, the
                    block NAME in configs/clusters.yaml and the SBATCHMAN_CLUSTER_NAME that
-                   env.sh exports. Letters, digits, '_', '.' and '-'. Without the flag: the
+                   env.sh exports. Letters, digits, '_', '.' and '-'. The name is saved in
+                   site/local.env, so later runs need no flag. Without the flag: the
                    SBATCHMAN_CLUSTER_NAME of your shell, then the one in site/local.env, then
                    leonardo.
   --account NAME   Slurm account to charge; saved in site/local.env (cluster role). It is
@@ -259,14 +260,15 @@ if [[ "$ROLE" == cluster ]]; then
         fi
     fi
 
-    # set_account NAME: create or replace the one SLURM_ACCOUNT line of site/local.env.
-    set_account() {
-        local name="$1" old new="" line replaced=0
+    # set_local_var KEY VALUE: create or replace the one KEY="VALUE" line of site/local.env.
+    # An identical file means no write.
+    set_local_var() {
+        local key="$1" value="$2" old new="" line replaced=0
         read_file old "$LOCAL_ENV"
         while IFS= read -r line || [[ -n "$line" ]]; do
-            if [[ "$line" == SLURM_ACCOUNT=* ]]; then
+            if [[ "$line" == "$key"=* ]]; then
                 if [[ $replaced -eq 0 ]]; then
-                    new+="SLURM_ACCOUNT=\"$name\""$'\n'
+                    new+="$key=\"$value\""$'\n'
                     replaced=1
                 fi
             else
@@ -274,16 +276,15 @@ if [[ "$ROLE" == cluster ]]; then
             fi
         done <<<"${old%$'\n'}"
         if [[ $replaced -eq 0 ]]; then
-            new+="SLURM_ACCOUNT=\"$name\""$'\n'
+            new+="$key=\"$value\""$'\n'
         fi
         # An empty file leaves one blank line from the here-string: start clean.
         if [[ -z "$old" ]]; then
-            new="SLURM_ACCOUNT=\"$name\""$'\n'
+            new="$key=\"$value\""$'\n'
         fi
         if [[ "$new" != "$old" ]]; then
             write_file "$LOCAL_ENV" "$new"
         fi
-        SLURM_ACCOUNT="$name"
     }
 
     # check_slurm_account NAME: NAME must be one of the user's Slurm associations (one lookup,
@@ -334,7 +335,11 @@ if [[ "$ROLE" == cluster ]]; then
     fi
     check_slurm_account "$SLURM_ACCOUNT"
     if [[ $account_new -eq 1 ]]; then
-        set_account "$SLURM_ACCOUNT"
+        set_local_var SLURM_ACCOUNT "$SLURM_ACCOUNT"
+    fi
+    # Only an explicit --cluster is remembered, and only now that every check has passed.
+    if [[ -n "$CLUSTER_FLAG" ]]; then
+        set_local_var SBATCHMAN_CLUSTER_NAME "$CLUSTER_NAME"
     fi
 fi
 
