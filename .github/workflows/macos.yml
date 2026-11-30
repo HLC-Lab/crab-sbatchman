@@ -11,6 +11,7 @@ on:
       - tests/test_env.py
       - CRAB
       - crab-wrappers
+      - sbatchman
       - .github/workflows/macos.yml
   pull_request:
     paths:
@@ -21,6 +22,7 @@ on:
       - tests/test_env.py
       - CRAB
       - crab-wrappers
+      - sbatchman
       - .github/workflows/macos.yml
   workflow_dispatch:
 

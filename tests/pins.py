@@ -4,8 +4,9 @@
     python tests/pins.py --check    exit 1 and list every pin that is wrong or hand-typed
     python tests/pins.py --write    rewrite the pin sites in the docs
 
-Sources: the SbatchMan submodule (the version in sbatchman/pyproject.toml), and the CRAB submodule (the gitlink
-commit in the index and __version__).
+Sources: the SbatchMan submodule (the version in sbatchman/pyproject.toml and the gitlink commit in the index) and
+the CRAB submodule (the gitlink commit in the index and __version__). The SbatchMan pin is a commit: the version
+number of upstream main does not change between two commits.
 """
 
 import argparse
@@ -47,6 +48,15 @@ def _fail(message: str) -> SystemExit:
     return SystemExit(f"pins.py: {message}")
 
 
+def _gitlink(root: Path, name: str) -> str:
+    """The commit that the index pins for the submodule `name`."""
+    listing = subprocess.run(["git", "ls-files", "-s", name], cwd=root, capture_output=True, text=True, check=False)
+    gitlink = listing.stdout.split()
+    if len(gitlink) < 2:
+        raise _fail(f"`git ls-files -s {name}` lists no {name} gitlink, run `git add {name}`")
+    return gitlink[1]
+
+
 def read(root: Path | None = None) -> dict[str, str]:
     root = root or ROOT
     project = root / "sbatchman" / "pyproject.toml"
@@ -61,16 +71,15 @@ def read(root: Path | None = None) -> dict[str, str]:
     version = re.search(r'^__version__ = "([^"]+)"$', init.read_text(), re.MULTILINE)
     if not version:
         raise _fail("CRAB/src/crab/__init__.py has no __version__ line")
-    listing = subprocess.run(["git", "ls-files", "-s", "CRAB"], cwd=root, capture_output=True, text=True, check=False)
-    gitlink = listing.stdout.split()
-    if len(gitlink) < 2:
-        raise _fail("`git ls-files -s CRAB` lists no CRAB gitlink, run `git add CRAB`")
+    crab_commit = _gitlink(root, "CRAB")
+    sbatchman_commit = _gitlink(root, "sbatchman")
     return {
         "sbatchman": sbatchman.group(1),
+        "sbatchman_commit": sbatchman_commit,
         "crab_version": version.group(1),
         "crab_tag": f"v{version.group(1)}+sbatchman",
         "wrappers_tag": f"v{version.group(1)}",
-        "crab_commit": gitlink[1],
+        "crab_commit": crab_commit,
     }
 
 

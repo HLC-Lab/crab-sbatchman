@@ -18,6 +18,7 @@ MACOS_PATHS = {
     "tests/test_env.py",
     "CRAB",
     "crab-wrappers",
+    "sbatchman",
     ".github/workflows/macos.yml",
 }
 

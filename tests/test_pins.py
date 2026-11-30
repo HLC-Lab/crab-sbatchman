@@ -47,6 +47,8 @@ def test_the_script_reads_the_pins_from_the_sources():
     assert found["wrappers_tag"] == f"v{found['crab_version']}"
     gitlink = _git("ls-files", "-s", "CRAB").stdout.split()[1]
     assert found["crab_commit"] == gitlink
+    assert found["sbatchman_commit"] == _git("ls-files", "-s", "sbatchman").stdout.split()[1]
+    assert re.fullmatch(r"[0-9a-f]{40}", found["sbatchman_commit"])
 
 
 def test_a_missing_source_stops_the_script_with_a_message_that_names_it(tmp_path):
@@ -68,6 +70,24 @@ def test_a_missing_source_stops_the_script_with_a_message_that_names_it(tmp_path
     init.write_text('__version__ = "1.2.3"\n')
     with pytest.raises(SystemExit, match="lists no CRAB gitlink"):
         pins.read(root=tmp_path)
+
+
+def test_a_missing_sbatchman_gitlink_stops_the_script_with_a_message_that_names_it(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "sbatchman").mkdir()
+    (tmp_path / "sbatchman" / "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n')
+    init = tmp_path / "CRAB" / "src" / "crab" / "__init__.py"
+    init.parent.mkdir(parents=True)
+    init.write_text('__version__ = "1.2.3"\n')
+    commit = "a" * 40
+    subprocess.run(["git", "update-index", "--add", "--cacheinfo", f"160000,{commit},CRAB"], cwd=tmp_path, check=True)
+    with pytest.raises(SystemExit, match="lists no sbatchman gitlink, run `git add sbatchman`"):
+        pins.read(root=tmp_path)
+    subprocess.run(["git", "update-index", "--add", "--cacheinfo", f"160000,{'b' * 40},sbatchman"], cwd=tmp_path, check=True)
+    found = pins.read(root=tmp_path)
+    assert found["crab_commit"] == commit
+    assert found["sbatchman_commit"] == "b" * 40
+    assert found["sbatchman"] == "1.2.3"
 
 
 def test_every_pin_site_in_the_docs_matches_the_source():
@@ -141,3 +161,15 @@ def test_the_crab_pin_commit_matches_the_submodule_checkout():
     if tagged.returncode != 0:
         pytest.skip("the tag is not in this clone")
     assert tagged.stdout.strip() == found["crab_commit"]
+
+
+def test_the_sbatchman_pin_commit_matches_the_submodule_checkout():
+    """Guards a submodule HEAD that moved away from the gitlink, and a gitlink whose pyproject version disagrees
+    with the pins in the docs."""
+    found = pins.read()
+    head = subprocess.run(
+        ["git", "-C", str(ROOT / "sbatchman"), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    )
+    assert found["sbatchman_commit"] == head.stdout.strip()
+    project = (ROOT / "sbatchman" / "pyproject.toml").read_text()
+    assert re.search(r'^version = "([^"]+)"$', project, re.MULTILINE).group(1) == found["sbatchman"]
