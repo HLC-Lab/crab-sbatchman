@@ -80,10 +80,39 @@ remote = "~/old"
 """
 
 
+def fake_uname(folder: Path, system: str) -> Path:
+    """A folder with a `uname` that prints `system`: install.sh asks `uname -s` which rule to use."""
+    _write(folder / "uname", f"#!/bin/sh\necho {system}\n", executable=True)
+    return folder
+
+
+def platformdirs_folder(home: Path, xdg: str, system: str) -> Path:
+    """Where platformdirs.user_config_dir("sbatchman", "sbatchman") points on `system`."""
+    if system == "Darwin":
+        return home / "Library" / "Application Support" / "sbatchman"
+    return (Path(xdg) if xdg.strip() else home / ".config") / "sbatchman"
+
+
+def pinned_os(tmp_path: Path, system: str = "Linux") -> Path:
+    """The folder with the fake `uname` that pins the OS of a test, whatever machine runs it."""
+    return fake_uname(tmp_path / "uname-stub", system)
+
+
 def env_for(tmp_path: Path, **extra: str) -> dict:
+    """HOME, XDG_CONFIG_HOME and the venv python's answer for user_config_dir, all pinned to Linux.
+
+    The stub venv python execs the interpreter running the tests, and platformdirs follows the host
+    system (macOS answers ~/Library/Application Support): STUB_USER_CONFIG_DIR makes the answer the
+    Linux one, so a test never depends on the OS it runs on. The macOS tests pass their own value.
+    """
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
-    env = {"HOME": str(home), "XDG_CONFIG_HOME": str(home / "xdg")}
+    xdg = str(home / "xdg")
+    env = {
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": xdg,
+        "STUB_USER_CONFIG_DIR": str(platformdirs_folder(home, xdg, "Linux")),
+    }
     env.update(extra)
     return env
 
@@ -94,6 +123,7 @@ def config_path(tmp_path: Path) -> Path:
 
 def laptop(root: Path, tmp_path: Path, *args: str, **kwargs) -> subprocess.CompletedProcess:
     env = env_for(tmp_path, **kwargs.pop("env", {}))
+    kwargs.setdefault("path_prefix", pinned_os(tmp_path))
     return run_install(root, "--role", "laptop", "--no-check", *args, env_extra=env, **kwargs)
 
 
@@ -285,20 +315,14 @@ def test_dry_run_prints_the_block_and_writes_nothing(tmp_path):
     assert backups(tmp_path) == []
 
 
-def fake_uname(tmp_path: Path, system: str) -> Path:
-    stubs = tmp_path / "uname-stub"
-    _write(stubs / "uname", f"#!/bin/sh\necho {system}\n", executable=True)
-    return stubs
-
-
 def test_macos_uses_the_application_support_folder(tmp_path):
     root = make_umbrella(tmp_path)
     home = tmp_path / "home"
-    mac_folder = home / "Library" / "Application Support" / "sbatchman"
+    mac_folder = platformdirs_folder(home, "", "Darwin")
     # A real run asks the venv python (platformdirs): the stub answers like platformdirs does on a Mac.
     env = env_for(tmp_path, STUB_USER_CONFIG_DIR=str(mac_folder))
     result = run_install(
-        root, "--role", "laptop", "--no-check", *SYNC_FLAGS, env_extra=env, path_prefix=fake_uname(tmp_path, "Darwin")
+        root, "--role", "laptop", "--no-check", *SYNC_FLAGS, env_extra=env, path_prefix=pinned_os(tmp_path, "Darwin")
     )
     assert result.returncode == 0, result.stderr
     assert (mac_folder / "remotes-config.toml").is_file()
@@ -316,7 +340,7 @@ def test_macos_dry_run_guesses_the_application_support_folder(tmp_path):
         *SYNC_FLAGS,
         "--dry-run",
         env_extra=env_for(tmp_path),
-        path_prefix=fake_uname(tmp_path, "Darwin"),
+        path_prefix=pinned_os(tmp_path, "Darwin"),
     )
     assert result.returncode == 0, result.stderr
     assert str(home / "Library" / "Application Support" / "sbatchman" / "remotes-config.toml") in result.stdout
@@ -334,18 +358,22 @@ def test_linux_honours_xdg_config_home_and_falls_back_to_dot_config(tmp_path):
     root2 = make_umbrella(second)
     home = second / "home"
     home.mkdir()
+    wanted = home / ".config" / "sbatchman" / "remotes-config.toml"
     for xdg in ("", "  "):
-        run = run_install(
-            root2,
-            "--role",
-            "laptop",
-            "--no-check",
-            *SYNC_FLAGS,
-            env_extra={"HOME": str(home), "XDG_CONFIG_HOME": xdg},
-            path_prefix=fake_uname(second, "Linux"),
-        )
+        # The venv python answers like platformdirs on Linux; the host's own platformdirs is not asked.
+        env = {
+            "HOME": str(home),
+            "XDG_CONFIG_HOME": xdg,
+            "STUB_USER_CONFIG_DIR": str(platformdirs_folder(home, xdg, "Linux")),
+        }
+        args = ("--role", "laptop", "--no-check", *SYNC_FLAGS)
+        # A dry run has no venv and uses the shell rule of install.sh itself.
+        dry = run_install(root2, *args, "--dry-run", env_extra=env, path_prefix=pinned_os(second, "Linux"))
+        assert dry.returncode == 0, dry.stderr
+        assert str(wanted) in dry.stdout
+        run = run_install(root2, *args, env_extra=env, path_prefix=pinned_os(second, "Linux"))
         assert run.returncode == 0, run.stderr
-        assert (home / ".config" / "sbatchman" / "remotes-config.toml").is_file()
+        assert wanted.is_file()
         shutil.rmtree(home / ".config")
 
 
@@ -520,6 +548,7 @@ def terminal_install(
     for name in ("PYTHONPATH", "SBATCHMAN_CLUSTER_NAME"):
         env.pop(name, None)
     env.update(env_for(tmp_path))
+    env["PATH"] = f"{pinned_os(tmp_path)}{os.pathsep}{env['PATH']}"
     env.update(env_extra or {})
     proc = subprocess.Popen(
         [str(root / "install.sh"), "--role", "laptop", "--no-check", *args],
@@ -531,23 +560,33 @@ def terminal_install(
         text=True,
     )
     os.close(slave)
+    def shown_so_far() -> str:
+        shown = b""
+        try:
+            while chunk := os.read(master, 4096):
+                shown += chunk
+        except OSError:  # EIO: every holder of the slave side has gone
+            pass
+        return shown.decode(errors="replace")
+
     try:
         for answer in answers:
             os.write(master, (answer + "\n").encode())
         try:
             out, err = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
+            # A question nobody answers: say what was asked instead of a bare timeout.
             proc.kill()
-            proc.communicate()
-            raise
+            out, err = proc.communicate()
+            if stderr_tty:
+                os.set_blocking(master, False)  # a stray grandchild may still hold the terminal
+                err = shown_so_far()
+            pytest.fail(
+                f"install.sh was still waiting after {timeout}s (typed ahead: {answers!r}).\n"
+                f"stdout:\n{out}\nterminal:\n{err}"
+            )
         if stderr_tty:
-            shown = b""
-            try:
-                while chunk := os.read(master, 4096):
-                    shown += chunk
-            except OSError:  # EIO: every holder of the slave side has gone
-                pass
-            err = shown.decode(errors="replace")
+            err = shown_so_far()
     finally:
         os.close(master)
     return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
@@ -614,18 +653,25 @@ WARNING_NO_RSYNC = (
 )
 
 
+# The programs install.sh, the stub venv and the stub pip/sbatchman/crab start (uname is a stub). A
+# short list instead of a walk over the whole PATH: a system folder can hold a program this user may not
+# even read (macOS /usr/sbin/weakpass_edit). One that this machine lacks is skipped.
+TOOLS_WITHOUT_RSYNC = [
+    "bash", "sh", "env", "python3", "git", "make", "mktemp", "mkdir", "rm", "cp", "mv", "ln", "cat",
+    "dirname", "basename", "head", "tail", "cut", "tr", "sort", "sed", "grep", "awk", "find", "id",
+    "readlink", "pwd", "sleep", "date", "ls", "chmod", "touch", "wc", "tee", "true", "false", "test",
+]  # fmt: skip
+
+
 def path_without_rsync(tmp_path: Path) -> str:
-    """A PATH with every tool of the real PATH except rsync (symlinks in one folder)."""
+    """A PATH with the tools of TOOLS_WITHOUT_RSYNC (symlinks in one folder), a Linux uname, no rsync."""
     folder = tmp_path / "no-rsync-bin"
     folder.mkdir()
-    for directory in os.environ["PATH"].split(os.pathsep):
-        if not os.path.isdir(directory):
-            continue
-        for entry in os.scandir(directory):
-            link = folder / entry.name
-            if entry.name == "rsync" or link.is_symlink() or entry.is_dir() or not os.access(entry.path, os.X_OK):
-                continue
-            link.symlink_to(entry.path)
+    for name in TOOLS_WITHOUT_RSYNC:
+        found = shutil.which(name)
+        if found is not None:
+            (folder / name).symlink_to(found)
+    fake_uname(folder, "Linux")
     assert shutil.which("rsync", path=str(folder)) is None
     return str(folder)
 
