@@ -55,6 +55,9 @@ Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
   --sync-user USER      the user name there, for a cluster block that does not exist yet.
   --sync-port N         the ssh port (default 22), for a cluster block that does not exist yet.
   --no-sync             write no sync block (and do not ask).
+  Without --sync-cluster and --no-sync, a laptop install at a terminal asks first (Enter means
+  yes) and then for the cluster name (default leonardo), its address, your user name, the ssh
+  port and the folder on the cluster. Without a terminal it prints a note and writes nothing.
   With --dry-run the block is printed and nothing is written.
 EOF
 }
@@ -750,9 +753,68 @@ write_sync_block() {
     python3 -I -c "$SYNC_PY" write "$dir" "$SYNC_CLUSTER" "$SYNC_HOST" "$SYNC_USER" "$SYNC_PORT" "$SYNC_REMOTE" "$ROOT" "$DRY_RUN"
 }
 
-if [[ "$ROLE" == laptop && $NO_SYNC -eq 0 && $SYNC_CLUSTER_GIVEN -eq 1 ]]; then
-    if ! write_sync_block; then
-        SYNC_FAILED=1
+# The question a person at a terminal gets (default yes, Enter accepts). The text sits in one
+# variable so a test can find it.
+SYNC_PROMPT="Add a sync block for the umbrella to remotes-config.toml, so 'sbatchman sync' can push your edits to the cluster? [Y/n] "
+
+# sync_ask: the answers fill the same SYNC_* variables as the flags. An empty or invalid answer, or
+# a no, writes nothing and says so.
+sync_ask() {
+    local answer name known="no" value
+    read -r -p "$SYNC_PROMPT" answer || answer=n
+    case "$answer" in
+        "" | [Yy] | [Yy][Ee][Ss]) ;;
+        *)
+            echo "install.sh: note: no sync block written (you answered no)"
+            return 1
+            ;;
+    esac
+    read -r -p "Cluster name [leonardo]: " name || name=""
+    [[ -n "$name" ]] || name=leonardo
+    if [[ ! "$name" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+        echo "install.sh: note: no sync block written (the cluster name may only contain letters, digits, '_', '.' and '-')"
+        return 1
+    fi
+    SYNC_CLUSTER="$name"
+    # A cluster block that is already in the file keeps its host, user and port: they are not asked again.
+    if [[ -n "${HOME:-}" ]] && value="$(sync_config_dir)"; then
+        known="$(python3 -I -c "$SYNC_PY" probe "$value" "$SYNC_CLUSTER" "" "" "" "" "$ROOT" 0 2>/dev/null)" || known="no"
+    fi
+    if [[ "$known" != yes ]]; then
+        read -r -p "Login address of the cluster (the host you ssh to): " SYNC_HOST || SYNC_HOST=""
+        read -r -p "Your user name there: " SYNC_USER || SYNC_USER=""
+        read -r -p "ssh port [22]: " SYNC_PORT || SYNC_PORT=""
+        [[ -n "$SYNC_PORT" ]] || SYNC_PORT=22
+        if [[ ! "$SYNC_HOST" =~ ^[A-Za-z0-9_.:-]+$ || ! "$SYNC_USER" =~ ^[A-Za-z0-9_.:-]+$ ]]; then
+            echo "install.sh: note: no sync block written (the address and the user name are needed, letters, digits, '_', '.', ':' and '-' only)"
+            return 1
+        fi
+        if [[ ! "$SYNC_PORT" =~ ^[0-9]+$ ]] || [[ "$SYNC_PORT" -lt 1 || "$SYNC_PORT" -gt 65535 ]]; then
+            echo "install.sh: note: no sync block written (the port must be a number from 1 to 65535)"
+            return 1
+        fi
+    fi
+    read -r -p "Umbrella folder on the cluster (for example ~/crab-sbatchman): " SYNC_REMOTE || SYNC_REMOTE=""
+    if [[ -z "$SYNC_REMOTE" ]]; then
+        echo "install.sh: note: no sync block written (no folder on the cluster given)"
+        return 1
+    fi
+    SYNC_CLUSTER_GIVEN=1
+    return 0
+}
+
+if [[ "$ROLE" == laptop && $NO_SYNC -eq 0 ]]; then
+    if [[ $SYNC_CLUSTER_GIVEN -eq 0 ]]; then
+        if [[ -t 0 ]]; then
+            sync_ask || true
+        else
+            echo "install.sh: note: no sync block written (pass --sync-cluster NAME ...)" >&2
+        fi
+    fi
+    if [[ $SYNC_CLUSTER_GIVEN -eq 1 ]]; then
+        if ! write_sync_block; then
+            SYNC_FAILED=1
+        fi
     fi
 fi
 

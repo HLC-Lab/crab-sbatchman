@@ -21,7 +21,7 @@ Look up the options of `install.sh`, what `env.sh` sets, the files of the repo a
 | `--sync-cluster NAME` | Laptop role only. Add a sync block for the umbrella folder to the `[[clusters]]` block `NAME` of SbatchMan's `remotes-config.toml`, so `sbatchman sync` can push your edits to the cluster. The installer backs the file up first, next to it (the name ends with the date and the time), and puts the backup back if the result does not parse. It creates the cluster block when the file has none. A block that already has the alias `umbrella` is left as it is. The cluster role refuses the flag. |
 | `--sync-remote PATH` | The umbrella folder on the cluster, for example `~/crab-sbatchman`. Needed with `--sync-cluster`. |
 | `--sync-host HOST`, `--sync-user USER`, `--sync-port N` | The login address, the user name there and the ssh port (default `22`). Used only to create a cluster block that the file does not have yet. |
-| `--no-sync` | Laptop role only. Write no sync block. |
+| `--no-sync` | Laptop role only. Write no sync block and do not ask. Without `--sync-cluster` and `--no-sync`, the laptop install asks at a terminal (Enter means yes), then for the cluster name (default `leonardo`), the address, your user name, the ssh port and the umbrella folder on the cluster. Without a terminal it prints a note and writes nothing. |
 | `-h`, `--help` | Print the usage and exit. |
 
 SbatchMan comes from the `sbatchman/` folder of the umbrella, not from the package index (an editable install, version `2.0.4`). The installer runs `pip install -e` on that folder every time. The cluster role installs it as it is. The laptop role adds the extras `visualization` (the plots) and `ssh` (`sbatchman fetch`, `sync` and `remotes-config`).

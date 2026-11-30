@@ -1436,12 +1436,12 @@ def test_dry_run_checks_the_account_and_writes_nothing(tmp_path):
 def test_the_laptop_role_never_asks_slurm_and_needs_no_account(tmp_path):
     root = make_umbrella(tmp_path)
     stubs = sacctmgr_stub(tmp_path, ["other"])
-    result = run_install(root, "--role", "laptop", path_prefix=stubs)
+    result = run_install(root, "--role", "laptop", "--no-sync", path_prefix=stubs)
     assert result.returncode == 0, result.stderr
     assert not (tmp_path / "sacctmgr.log").exists()
     assert "note:" not in result.stderr
     assert not (root / "site" / "local.env").exists()
-    skipped = run_install(root, "--role", "laptop", "--skip-account-check", path_prefix=stubs)
+    skipped = run_install(root, "--role", "laptop", "--no-sync", "--skip-account-check", path_prefix=stubs)
     assert skipped.returncode == 0, skipped.stderr
     assert not (tmp_path / "sacctmgr.log").exists()
 

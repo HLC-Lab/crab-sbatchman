@@ -6,6 +6,7 @@ read or written. Standard library and pytest only.
 """
 
 import os
+import pty
 import shutil
 import subprocess
 import tomllib
@@ -433,3 +434,114 @@ def test_the_excludes_keep_machine_files_out_and_the_push_deletes_nothing(tmp_pa
     assert (dest / "CRAB" / "local" / "wrappers" / "myapp" / "wrapper.py").is_file()
     for rel in dropped:
         assert not (dest / rel).exists(), rel
+
+
+# ---- the question (a person at a terminal) and the note (no terminal) ----
+
+def mentions_sync(text: str) -> bool:
+    """The words the installer uses about the sync block (the tmp path of a test may hold "sync")."""
+    return any(word in text for word in ("sync block", "--sync", "remotes-config"))
+
+
+NOTE = "install.sh: note: no sync block written (pass --sync-cluster NAME ...)"
+
+
+def test_without_a_terminal_and_without_flags_the_install_notes_it_and_goes_on(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = laptop(root, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert NOTE in result.stderr
+    assert not config_path(tmp_path).exists()
+    assert "install.sh finished: role laptop" in result.stdout
+
+
+def test_no_sync_says_nothing_about_sync(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = laptop(root, tmp_path, "--no-sync")
+    assert result.returncode == 0, result.stderr
+    assert not mentions_sync(result.stdout + result.stderr)
+    assert not config_path(tmp_path).exists()
+
+
+def test_the_cluster_role_says_nothing_about_sync(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = run_install(root, "--account", "TESTACCT", "--no-check", env_extra=env_for(tmp_path))
+    assert result.returncode == 0, result.stderr
+    assert not mentions_sync(result.stdout + result.stderr)
+
+
+def test_the_prompt_text_lives_in_one_variable(tmp_path):
+    text = INSTALL.read_text()
+    lines = [line for line in text.splitlines() if line.startswith("SYNC_PROMPT=")]
+    assert len(lines) == 1
+    assert "[Y/n]" in lines[0] and "sync block" in lines[0] and "remotes-config.toml" in lines[0]
+    # The prompt is read from the variable, never typed twice.
+    assert text.count("sync block for the umbrella to remotes-config.toml") == 1
+    assert 'read -r -p "$SYNC_PROMPT"' in text
+
+
+def terminal_install(root: Path, tmp_path: Path, answers: list[str], *args: str) -> subprocess.CompletedProcess:
+    """Runs the laptop install with a real terminal (a pty) on stdin and the answers typed ahead."""
+    master, slave = pty.openpty()
+    env = dict(os.environ)
+    for name in ("PYTHONPATH", "SBATCHMAN_CLUSTER_NAME"):
+        env.pop(name, None)
+    env.update(env_for(tmp_path))
+    try:
+        proc = subprocess.Popen(
+            [str(root / "install.sh"), "--role", "laptop", "--no-check", *args],
+            cwd=root.parent,
+            env=env,
+            stdin=slave,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        os.close(slave)
+        for answer in answers:
+            os.write(master, (answer + "\n").encode())
+        out, err = proc.communicate(timeout=60)
+    finally:
+        os.close(master)
+    return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
+
+
+def test_at_a_terminal_enter_accepts_the_defaults_and_the_block_is_written(tmp_path):
+    root = make_umbrella(tmp_path)
+    # yes (Enter), cluster (Enter = leonardo), host, user, port (Enter = 22), remote folder.
+    result = terminal_install(root, tmp_path, ["", "", "login.example.org", "alice", "", "~/crab-sbatchman"])
+    assert result.returncode == 0, result.stderr
+    doc = parsed(tmp_path)
+    (cluster,) = doc["clusters"]
+    assert (cluster["name"], cluster["host"], cluster["user"], cluster["port"]) == ("leonardo", "login.example.org", "alice", 22)
+    assert cluster["sync_dirs"][0]["remote"] == "~/crab-sbatchman"
+    assert cluster["sync_dirs"][0]["local"] == str(root)
+
+
+def test_at_a_terminal_a_known_cluster_is_not_asked_for_host_user_and_port(tmp_path):
+    root = make_umbrella(tmp_path)
+    _write(config_path(tmp_path), MIDDLE)
+    # yes, cluster, remote folder: nothing else is asked.
+    result = terminal_install(root, tmp_path, ["y", "leonardo", "~/crab-sbatchman"])
+    assert result.returncode == 0, result.stderr
+    assert sync_blocks(parsed(tmp_path), "leonardo")[0]["remote"] == "~/crab-sbatchman"
+
+
+def test_at_a_terminal_no_or_an_empty_folder_writes_nothing(tmp_path):
+    root = make_umbrella(tmp_path)
+    declined = terminal_install(root, tmp_path, ["n"])
+    assert declined.returncode == 0, declined.stderr
+    assert "no sync block written" in declined.stdout
+    assert not config_path(tmp_path).exists()
+    skipped = terminal_install(root, tmp_path, ["", "", "login.example.org", "alice", "", ""])
+    assert skipped.returncode == 0, skipped.stderr
+    assert "no sync block written" in skipped.stdout
+    assert not config_path(tmp_path).exists()
+
+
+def test_a_sync_flag_means_no_question_even_at_a_terminal(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = terminal_install(root, tmp_path, [], *SYNC_FLAGS)
+    assert result.returncode == 0, result.stderr
+    assert "[Y/n]" not in result.stdout + result.stderr
+    assert len(sync_blocks(parsed(tmp_path), "leonardo")) == 1
