@@ -5,3 +5,7 @@
 [submodule "crab-wrappers"]
 	path = crab-wrappers
 	url = https://github.com/HLC-Lab/crab-wrappers.git
+[submodule "sbatchman"]
+	path = sbatchman
+	url = https://github.com/LorenzoPichetti/SbatchMan.git
+	branch = main

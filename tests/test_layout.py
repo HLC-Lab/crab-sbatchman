@@ -21,19 +21,21 @@ def _tracked_files() -> list[str]:
     return [line for line in _git("ls-files").splitlines() if line]
 
 
-def test_gitmodules_lists_exactly_two_https_submodules():
+def test_gitmodules_lists_exactly_three_https_submodules():
     gitmodules = ROOT / ".gitmodules"
     assert gitmodules.is_file()
     parser = configparser.ConfigParser()
     parser.read(gitmodules)
     sections = {s: dict(parser[s]) for s in parser.sections()}
-    assert len(sections) == 2
+    assert len(sections) == 3
     by_path = {entry["path"]: entry for entry in sections.values()}
-    assert set(by_path) == {"CRAB", "crab-wrappers"}
+    assert set(by_path) == {"CRAB", "crab-wrappers", "sbatchman"}
     for entry in by_path.values():
         assert entry["url"].startswith("https://")
         assert "git@" not in entry["url"]
     assert by_path["CRAB"]["branch"] == "sbatchman"
+    assert by_path["sbatchman"]["url"] == "https://github.com/LorenzoPichetti/SbatchMan.git"
+    assert by_path["sbatchman"]["branch"] == "main"
 
 
 def test_submodules_are_gitlinks():
@@ -42,6 +44,7 @@ def test_submodules_are_gitlinks():
         meta, path = line.split("\t", 1)
         mode, commit, _stage = meta.split()
         gitlinks[path] = (mode, commit)
+    assert gitlinks["sbatchman"][0] == "160000"
     assert gitlinks["CRAB"][0] == "160000"
     assert gitlinks["crab-wrappers"][0] == "160000"
 
