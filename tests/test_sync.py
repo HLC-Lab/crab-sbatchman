@@ -10,6 +10,7 @@ import pty
 import re
 import shutil
 import subprocess
+import threading
 import tomllib
 from pathlib import Path
 
@@ -560,14 +561,23 @@ def terminal_install(
         text=True,
     )
     os.close(slave)
-    def shown_so_far() -> str:
-        shown = b""
+    # Read the terminal while the child runs: macOS drops what is left in a pty once the last
+    # holder of the slave side exits, so reading only at the end loses the output there.
+    shown: list[bytes] = []
+
+    def read_terminal() -> None:
         try:
             while chunk := os.read(master, 4096):
-                shown += chunk
+                shown.append(chunk)
         except OSError:  # EIO: every holder of the slave side has gone
             pass
-        return shown.decode(errors="replace")
+
+    reader = threading.Thread(target=read_terminal, daemon=True)
+    reader.start()
+
+    def shown_so_far() -> str:
+        reader.join(timeout=5)  # a stray grandchild may still hold the terminal
+        return b"".join(shown).decode(errors="replace")
 
     try:
         for answer in answers:
@@ -579,7 +589,6 @@ def terminal_install(
             proc.kill()
             out, err = proc.communicate()
             if stderr_tty:
-                os.set_blocking(master, False)  # a stray grandchild may still hold the terminal
                 err = shown_so_far()
             pytest.fail(
                 f"install.sh was still waiting after {timeout}s (typed ahead: {answers!r}).\n"
@@ -588,6 +597,7 @@ def terminal_install(
         if stderr_tty:
             err = shown_so_far()
     finally:
+        reader.join(timeout=5)
         os.close(master)
     return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
 
