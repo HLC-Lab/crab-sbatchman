@@ -1,12 +1,12 @@
 # Run a benchmark
 
-Run a benchmark that is already supported, Blink first, from registering it to finding its results. Quantum ESPRESSO (`benchmarks/qe`) follows the same steps, with one download first: on the login node, run `benchmarks/qe/qe/get-upf.sh` once (the pseudopotential is not in git, and compute nodes have no internet). Its input sets `disk_io = 'none'`, so a run leaves no wavefunction files (without it, about 1.6 GB per run), and the jobs files remove the folder of each successful run. A failed run keeps its folder for debugging. Run every step on the cluster login node. [Results](results.md) then copies the results to your laptop. To launch the jobs files of several benchmarks in one run, SbatchMan has `sbatchman campaign`: the [Glossary](glossary.md) says what it takes.
+Run a benchmark that is already supported, Blink first, from registering it to finding its results. Quantum ESPRESSO (`benchmarks/qe`) has its own short block, [Register and launch Quantum ESPRESSO](#register-and-launch-quantum-espresso), because its `crab setup` answers differ. Run every step on the cluster login node. [Results](results.md) then copies the results to your laptop. To launch the jobs files of several benchmarks in one run, SbatchMan has `sbatchman campaign`: the [Glossary](glossary.md) says what it takes.
 
 ## Before you start
 
-- You installed the umbrella on the cluster, as in [Install](install.md#install-on-the-cluster). The installer saved your Slurm account, so no step here asks for it.
+- You installed the umbrella on the cluster, as in [Install](install.md#install-on-the-cluster). The installer saved your Slurm account, so no step here asks for it. If you do not remember the account name, [Install](install.md#install-on-the-cluster) shows how to look it up: `saldo -b` on Leonardo, `sacctmgr show assoc user=$USER format=account` elsewhere.
 - You connected the laptop to the cluster, as in [Connect](connect.md). Launching needs no connection. Copying the results does.
-- You ran `source env.sh` in this shell. Run it again in every new shell.
+- You ran `source env.sh` in this shell. Run it again in every new shell, and in every shell after each `./install.sh`: the installer rewrites `env.sh`.
 
 ## Register Blink
 
@@ -30,6 +30,54 @@ crab setup
 On another cluster, change the module answer. At the module prompt type `module load` and the modules of your site: a compiler, an MPI that puts `mpicc` and `mpirun` on `PATH`, and CMake. Leave out the CUDA module on a cluster without GPUs. This line and the `modules` of `crab_run_{nodes}` in your configs file are two settings, and CRAB does not compare them. The configs file's modules load in the job script before CRAB starts, and must put `mpirun` on `PATH`. The receipt's line loads again in front of each app. Use the same compiler and MPI in both, as Leonardo's two lines do. The receipt line can also hold what only the build needs, such as CMake. If `cmake` or `mpicc` is missing, or the module line fails, the wizard says why, waits for Enter and ends without building. Its last panel still says the setup is complete. Run `crab setup` again from step 1. For the GPU question you can type `off` on a cluster without GPUs: it builds Blink for the CPU only, even if a CUDA toolkit is loaded. Enter (`auto`) works too: it gives a CPU-only build when CMake finds no CUDA or HIP toolkit. To find module names, see [Check the limits of your site](presets.md#check-the-limits-of-your-site).
 
 The wizard clones and builds Blink and prints the build log. Then run `crab list-benchmarks`. A good result prints `Installed benchmarks (1):` and the line `blink  (source)`.
+
+## Register and launch Quantum ESPRESSO
+
+Quantum ESPRESSO (QE) lives in `benchmarks/qe`. It has three jobs files: `qe-alone.yaml` runs `pw.x` on 2 nodes, `cp-alone.yaml` runs `cp.x` on 1 node. Register it once on each cluster, like Blink, but with other answers. The wizard here finds QE through the cluster's module system and builds nothing.
+
+1. Download the pseudopotential once, on the login node. It is not in git, and compute nodes have no internet.
+
+   ```bash
+   benchmarks/qe/qe/get-upf.sh
+   ```
+
+2. Start the wizard.
+
+   ```bash
+   crab setup
+   ```
+
+3. Choose "Install or configure a supported benchmark", then tick Quantum ESPRESSO v7 and untick the others.
+4. At the strategy prompt, type `3`, the option that maps QE through the cluster's Environment Module system. Enter would pick `1`, auto-detect.
+5. At the module prompt, type the Leonardo line. CRAB saves it in the receipt, so every job loads the same modules.
+
+   ```text
+   module load profile/chem-phys quantum-espresso
+   ```
+
+   On another cluster, type `module load` and the name of your site's QE module. [Check the limits of your site](presets.md#check-the-limits-of-your-site) says how to find it.
+6. At the executable prompt, press Enter. It picks `pw.x`. The `cp.x` jobs find `cp.x` in the same folder.
+
+Then check the receipt:
+
+```bash
+crab list-benchmarks
+```
+
+A good result lists `qe-v7  (module)`. The wizard ends with `All receipt setups have been synchronised successfully`, and its log has a `saved ... (sha256 ok)` line.
+
+Launch from the QE folder. `cd` moves into it, because each benchmark folder is one SbatchMan project. `--dry-run` prints the jobs without submitting them. `-f` names the jobs file.
+
+```bash
+cd benchmarks/qe
+sbatchman launch -f qe-alone.yaml --dry-run
+sbatchman launch -f qe-alone.yaml
+sbatchman launch -f cp-alone.yaml
+```
+
+The dry run prints `Would generate crab_qe_2 / qe-alone-2n` and ends with `This was a dry-run. No job has run.` Like the smoke test's, it also prints `Submitted successfully 1 jobs.`, which is wrong: nothing is submitted. The first dry run also prints ten lines that start with a check mark and end with `saved`, one for each node count of the configs file: that is normal. A real launch prints `Submitted crab_qe_2 / qe-alone-2n`, and the `cp-alone.yaml` launch prints a `Submitted` line for `cp-alone-1n`. Follow the jobs with `sbatchman status`, as in [Follow the jobs](#follow-the-jobs).
+
+QE's input sets `disk_io = 'none'`, so a run leaves no wavefunction files (without it, about 1.6 GB per run). The jobs files also remove the folder of each successful run, and keep the wrapper's output file (`pw.out` or `cp.out`) as an artifact. A failed run keeps its whole folder for debugging.
 
 ## Launch the smoke test
 

@@ -8,6 +8,8 @@ The template is `configs/leonardo.yaml`. `./install.sh` fills its tokens and wri
 ./install.sh
 ```
 
+The installer rewrites `env.sh`, so run `source env.sh` again in every shell after it.
+
 The template is a tracked file. You need not commit your edit: the installer reads the working copy. A plain `git pull` stops with an error that starts `error: Your local changes` when the update changes this file, and goes ahead when it does not. When it stops, run `git stash`, then `git pull`, then `git stash pop`, then `./install.sh`. If the pull changed the same lines, `git stash pop` reports a conflict and keeps the stash: fix the file by hand. If you did commit the edit, a plain `git pull` stops with a recent git, with `Need to specify how to reconcile divergent branches`, once the update has new commits: run `git config pull.rebase false` once (it means merge instead of rebase), then `git pull`, and fix the file by hand if it reports a conflict.
 
 ## Layout of the file
@@ -74,7 +76,7 @@ A jobs file names a config in its `config:` key. Skip this section when `crab_ru
            - "some-module"      # include one that puts mpirun on PATH
    ```
 
-2. Refill the copy with `./install.sh`.
+2. Refill the copy with `./install.sh`, then run `source env.sh` again.
 3. Write a jobs file with `config: myapp_{nodes}`, as in [Write the jobs file](campaigns.md), and run its dry run, as in [Check the file](campaigns.md#check-the-file). The output has `Would generate myapp_2 / <tag>`.
 4. In the benchmark folder, read the lines Slurm will get. A good result includes `#SBATCH --gres=gpu:4`.
 
@@ -153,7 +155,7 @@ The installer does not do these for another cluster:
 
    The first command lists each QOS with its longest run time (`MaxWall`) and what one user can hold at once (`MaxTRESPU`). An empty field means no limit. The second lists the QOS names your account can use. A blank QOS there means the account takes its QOS from a parent account, and a value that ends with `+` is cut: raise the `60`.
 
-4. Find the modules. `module avail openmpi` lists the versions of a name. Load your modules by hand, then ask for the three tools `crab setup` needs. A good result is three paths.
+4. Find the modules. `module avail openmpi` lists the versions of a name. Leonardo has no `module spider`, so use `module avail` with a name there, such as `module avail osu`. Some modules hide behind a profile and show up only after `module load profile/...`. On Leonardo, `modmap -m` with a module name finds them anyway: it searches every profile. For example `modmap -m osu` lists every profile, and under the `base` profile the folders `archive` and `tools`, each with the module names and their versions. Load your modules by hand, then ask for the three tools `crab setup` needs. A good result is three paths.
 
    ```bash
    module load gcc openmpi cmake
