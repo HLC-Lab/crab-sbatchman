@@ -8,9 +8,10 @@ usage() {
     cat <<'EOF'
 Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
                     [--skip-account-check] [--no-check] [--full-check] [--dry-run]
-                    [--offline] [-h|--help]
+                    [--offline] [--sync-cluster NAME --sync-remote PATH [--sync-host HOST]
+                    [--sync-user USER] [--sync-port N] | --no-sync] [-h|--help]
 
-  --role ROLE      cluster (default): CRAB, SbatchMan and the configs file.
+  --role ROLE     cluster (default): CRAB, SbatchMan and the configs file.
                    laptop: CRAB with the web dashboard and SbatchMan with its plots and its
                    fetch and sync commands. SbatchMan comes from the sbatchman/ folder of this
                    repository (an editable install), never from the package index.
@@ -41,6 +42,20 @@ Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
                    it) and the packages SbatchMan depends on: pandas typer textual rich PyYAML
                    platformdirs paramiko tomli_w, and for the laptop role also pysqlite3
                    'matplotlib>=3.5' 'seaborn>=0.12' numpy.
+
+  Laptop role only (they are refused with --role cluster): the sync block that lets
+  'sbatchman sync' push the umbrella folder to the clone on the cluster. It goes into
+  SbatchMan's remotes-config.toml (~/.config/sbatchman, or ~/Library/Application Support/sbatchman
+  on macOS) after a backup of the old file; the file is restored if the result does not parse.
+  --sync-cluster NAME   the cluster block (its name) to add the sync block to. It is created when
+                        the file has none: then --sync-host and --sync-user are needed too.
+  --sync-remote PATH    the umbrella folder on the cluster ('~/' is allowed). Needed with
+                        --sync-cluster.
+  --sync-host HOST      the login address, for a cluster block that does not exist yet.
+  --sync-user USER      the user name there, for a cluster block that does not exist yet.
+  --sync-port N         the ssh port (default 22), for a cluster block that does not exist yet.
+  --no-sync             write no sync block (and do not ask).
+  With --dry-run the block is printed and nothing is written.
 EOF
 }
 
@@ -53,6 +68,15 @@ NO_CHECK=0
 FULL_CHECK=0
 DRY_RUN=0
 OFFLINE=0
+# The sync block (laptop role). SYNC_FIRST_FLAG names the first sync flag seen, for the error message.
+SYNC_CLUSTER=""
+SYNC_CLUSTER_GIVEN=0
+SYNC_HOST=""
+SYNC_USER=""
+SYNC_PORT=""
+SYNC_REMOTE=""
+NO_SYNC=0
+SYNC_FIRST_FLAG=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -92,6 +116,26 @@ while [[ $# -gt 0 ]]; do
             OFFLINE=1
             shift
             ;;
+        --sync-cluster | --sync-host | --sync-user | --sync-port | --sync-remote)
+            [[ $# -ge 2 ]] || { usage >&2; exit 2; }
+            [[ -n "$SYNC_FIRST_FLAG" ]] || SYNC_FIRST_FLAG="$1"
+            case "$1" in
+                --sync-cluster)
+                    SYNC_CLUSTER="$2"
+                    SYNC_CLUSTER_GIVEN=1
+                    ;;
+                --sync-host) SYNC_HOST="$2" ;;
+                --sync-user) SYNC_USER="$2" ;;
+                --sync-port) SYNC_PORT="$2" ;;
+                --sync-remote) SYNC_REMOTE="$2" ;;
+            esac
+            shift 2
+            ;;
+        --no-sync)
+            [[ -n "$SYNC_FIRST_FLAG" ]] || SYNC_FIRST_FLAG="--no-sync"
+            NO_SYNC=1
+            shift
+            ;;
         -h | --help)
             usage
             exit 0
@@ -128,6 +172,40 @@ if [[ $CLUSTER_GIVEN -eq 1 ]]; then
         exit 2
     fi
     check_cluster_name "$CLUSTER_FLAG"
+fi
+
+# The sync flags are for the laptop role and are never ignored: the cluster role refuses them, and
+# a wrong combination stops here, before anything is installed.
+if [[ -n "$SYNC_FIRST_FLAG" ]]; then
+    if [[ "$ROLE" != laptop ]]; then
+        echo "install.sh: $SYNC_FIRST_FLAG is for the laptop role (the cluster role writes no sync block)" >&2
+        exit 2
+    fi
+    if [[ $NO_SYNC -eq 1 && ( $SYNC_CLUSTER_GIVEN -eq 1 || -n "$SYNC_HOST$SYNC_USER$SYNC_PORT$SYNC_REMOTE" ) ]]; then
+        echo "install.sh: --no-sync cannot be combined with the other --sync-* flags" >&2
+        exit 2
+    fi
+    if [[ $NO_SYNC -eq 0 && $SYNC_CLUSTER_GIVEN -eq 0 ]]; then
+        echo "install.sh: --sync-host, --sync-user, --sync-port and --sync-remote need --sync-cluster NAME" >&2
+        exit 2
+    fi
+    if [[ $SYNC_CLUSTER_GIVEN -eq 1 ]]; then
+        check_cluster_name "$SYNC_CLUSTER"
+        if [[ -z "$SYNC_REMOTE" ]]; then
+            echo "install.sh: --sync-cluster needs --sync-remote PATH, the umbrella folder on the cluster" >&2
+            exit 2
+        fi
+        if [[ -n "$SYNC_PORT" ]] && { [[ ! "$SYNC_PORT" =~ ^[0-9]+$ ]] || [[ "$SYNC_PORT" -lt 1 || "$SYNC_PORT" -gt 65535 ]]; }; then
+            echo "install.sh: --sync-port must be a number from 1 to 65535" >&2
+            exit 2
+        fi
+        for sync_value in "$SYNC_HOST" "$SYNC_USER"; do
+            if [[ -n "$sync_value" && ! "$sync_value" =~ ^[A-Za-z0-9_.:-]+$ ]]; then
+                echo "install.sh: --sync-host and --sync-user may only contain letters, digits, '_', '.', ':' and '-'" >&2
+                exit 2
+            fi
+        done
+    fi
 fi
 
 # The shell's own value, kept before site files can change the variable.
@@ -476,6 +554,208 @@ if [[ "$env_content" != "$env_current" ]]; then
     write_file "$ROOT/env.sh" "$env_content"
 fi
 
+# 7c. Laptop only: the sync block, so 'sbatchman sync' can push this folder to the clone on the
+# cluster. SbatchMan's remotes-config.toml is edited as text (its own writer drops the comments
+# of the file): the embedded Python below backs the file up, inserts the block, parses the result
+# again and puts the backup back if the result is not exactly the old file plus the block.
+# It runs with python3, which step 1 checked (3.11 or newer, so tomllib exists), because the venv
+# python is not there in a dry run. A failed write is an error, not a warning: the rest of the
+# install still finishes, the file is as it was, and the exit status is 1 (SYNC_FAILED), so a
+# script notices.
+SYNC_FAILED=0
+IFS= read -r -d '' SYNC_PY <<'PY' || true
+import copy
+import re
+import shutil
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+mode, config_dir, cluster, host, user, port, remote, local, dry = sys.argv[1:10]
+dry = dry == "1"
+EXCLUDES = [".git", "CRAB/.venv", ".local", "CRAB/local/receipts", "benchmarks/*/SbatchMan", "env.sh", "site/local.env", ".wheelhouse", "__pycache__", "*.egg-info"]
+ALIAS = "umbrella"
+CLUSTER_HEADER = re.compile(r'^\s*\[\[\s*clusters\s*\]\]\s*(#.*)?$')
+ANY_HEADER = re.compile(r'^\s*\[\[?\s*([A-Za-z0-9_.\- "]+?)\s*\]\]?\s*(#.*)?$')
+config = Path(config_dir) / "remotes-config.toml"
+
+
+def fail(message):
+    print(f"install.sh: sync block not written: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def quote(value):
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        fail("a value holds a control character")
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def parse(text):
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        fail(f"{config} does not parse as TOML ({error}). Fix it or move it away, then run install.sh again")
+
+
+def sync_block():
+    return (
+        "[[clusters.sync_dirs]]\n"
+        f'alias = "{ALIAS}"\n'
+        f"local = {quote(local)}\n"
+        f"remote = {quote(remote)}\n"
+        "excludes = [" + ", ".join(quote(e) for e in EXCLUDES) + "]\n"
+    )
+
+
+old = None
+doc = {}
+if config.exists():
+    try:
+        old = config.read_bytes()
+        text = old.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        fail(f"cannot read {config} ({error})")
+    doc = parse(text)
+clusters = doc.get("clusters", [])
+if not isinstance(clusters, list) or not all(isinstance(c, dict) for c in clusters):
+    fail(f"the clusters key of {config} is not a list of [[clusters]] blocks")
+matches = [i for i, c in enumerate(clusters) if c.get("name") == cluster]
+
+if mode == "probe":
+    print("yes" if matches else "no")
+    sys.exit(0)
+
+for i in matches:
+    if any(isinstance(d, dict) and d.get("alias") == ALIAS for d in clusters[i].get("sync_dirs", [])):
+        print(f'install.sh: note: {config} already has a sync block "{ALIAS}" for the cluster {cluster}; left as it is')
+        sys.exit(0)
+
+block = sync_block()
+if matches:
+    if host or user or port:
+        print(f"install.sh: note: {config} already has a block for the cluster {cluster}; --sync-host, --sync-user and --sync-port are ignored")
+    lines = text.splitlines(keepends=True)
+    headers = [n for n, line in enumerate(lines) if CLUSTER_HEADER.match(line.rstrip("\r\n"))]
+    if len(headers) != len(clusters):
+        fail(f"cannot place the block with certainty in {config} (an inline clusters list, or a [[clusters]] line inside a string). Add it by hand, see docs/connect.md")
+    start = headers[matches[0]]
+    end = len(lines)
+    for n in range(start + 1, len(lines)):
+        found = ANY_HEADER.match(lines[n].rstrip("\r\n"))
+        if found and not found.group(1).replace(" ", "").startswith("clusters."):
+            end = n
+            break
+    last = start
+    for n in range(start, end):
+        stripped = lines[n].strip()
+        if stripped and not stripped.startswith("#"):
+            last = n
+    if not lines[last].endswith("\n"):
+        lines[last] += "\n"
+    tail = lines[last + 1:]
+    new = "".join(lines[: last + 1]) + "\n" + block + ("\n" if tail and tail[0].strip() else "") + "".join(tail)
+    expected = copy.deepcopy(doc)
+    expected["clusters"][matches[0]].setdefault("sync_dirs", []).append(
+        {"alias": ALIAS, "local": local, "remote": remote, "excludes": EXCLUDES}
+    )
+    where = f"to the cluster {cluster} in {config}"
+else:
+    if not host or not user:
+        fail(f"{config} has no block for the cluster {cluster}: pass --sync-host and --sync-user to create it")
+    number = int(port) if port else 22
+    cluster_text = (
+        "[[clusters]]\n"
+        f"name = {quote(cluster)}\n"
+        f"host = {quote(host)}\n"
+        f"port = {number}\n"
+        f"user = {quote(user)}\n"
+        "\n" + block
+    )
+    expected = copy.deepcopy(doc)
+    expected.setdefault("clusters", []).append(
+        {"name": cluster, "host": host, "port": number, "user": user,
+         "sync_dirs": [{"alias": ALIAS, "local": local, "remote": remote, "excludes": EXCLUDES}]}
+    )
+    if old is None:
+        new = "# Written by install.sh of the umbrella. SbatchMan reads it: see 'sbatchman remotes-config'.\n"
+        new += '[global]\ntransfer_backend = "rsync"\n\n' + cluster_text
+        expected["global"] = {"transfer_backend": "rsync"}
+    else:
+        new = text if text.endswith("\n") or not text else text + "\n"
+        new += ("\n" if new.strip() else "") + cluster_text
+    where = f"as a new block for the cluster {cluster} in {config}"
+
+if dry:
+    print(f"+ would add the sync block {where}:")
+    print(block, end="")
+    sys.exit(0)
+
+backup = None
+if old is not None:
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = config.with_name(f"{config.name}.bak-{stamp}")
+    count = 0
+    while backup.exists():
+        count += 1
+        backup = config.with_name(f"{config.name}.bak-{stamp}-{count}")
+    shutil.copy2(config, backup)
+try:
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_bytes(new.encode("utf-8"))
+    problem = ""
+    try:
+        if tomllib.loads(new) != expected:
+            problem = "the result is not the old file plus the block"
+    except tomllib.TOMLDecodeError as error:
+        problem = f"the result does not parse ({error})"
+except OSError as error:
+    problem = f"cannot write {config} ({error})"
+if problem:
+    try:
+        if old is None:
+            config.unlink()
+        else:
+            config.write_bytes(old)
+    except OSError as error:
+        print(f"install.sh: could not restore {config} ({error}); the copy is {backup}", file=sys.stderr)
+    extra = f" The old file is back; a copy is also in {backup}." if backup else ""
+    fail(f"{problem}.{extra}")
+print(f"install.sh: added the sync block {where}" + (f" (backup: {backup})" if backup else ""))
+print(block, end="")
+PY
+
+# sync_config_dir: where SbatchMan keeps remotes-config.toml (the rule of platformdirs): macOS
+# ~/Library/Application Support/sbatchman, elsewhere $XDG_CONFIG_HOME/sbatchman or ~/.config/sbatchman.
+sync_config_dir() {
+    local base="${XDG_CONFIG_HOME:-}"
+    if [[ -z "${HOME:-}" ]]; then
+        echo "install.sh: HOME is not set, so the SbatchMan config folder cannot be found" >&2
+        return 1
+    fi
+    if [[ "$(uname -s)" == Darwin ]]; then
+        printf '%s' "$HOME/Library/Application Support/sbatchman"
+    else
+        [[ -n "${base//[[:space:]]/}" ]] || base="$HOME/.config"
+        printf '%s' "$base/sbatchman"
+    fi
+}
+
+# write_sync_block: runs the embedded Python with the SYNC_* variables. Its own message says why a
+# write failed.
+write_sync_block() {
+    local dir
+    dir="$(sync_config_dir)" || return 1
+    python3 -I -c "$SYNC_PY" write "$dir" "$SYNC_CLUSTER" "$SYNC_HOST" "$SYNC_USER" "$SYNC_PORT" "$SYNC_REMOTE" "$ROOT" "$DRY_RUN"
+}
+
+if [[ "$ROLE" == laptop && $NO_SYNC -eq 0 && $SYNC_CLUSTER_GIVEN -eq 1 ]]; then
+    if ! write_sync_block; then
+        SYNC_FAILED=1
+    fi
+fi
+
 # 8. The self-check: one OK or FAIL line per check, a summary, exit status 1 if any failed.
 # It submits no job: the launch check is a dry run. A failed check does not stop the later ones.
 CHECKS_FAILED=0
@@ -754,5 +1034,6 @@ else
     echo "Next: source env.sh"
 fi
 
-# The self-check's verdict: a failed check makes the whole run exit 1.
-[[ $CHECKS_FAILED -eq 0 ]] || exit 1
+# The self-check's verdict: a failed check, or a sync block that could not be written, makes the
+# whole run exit 1.
+[[ $CHECKS_FAILED -eq 0 && $SYNC_FAILED -eq 0 ]] || exit 1

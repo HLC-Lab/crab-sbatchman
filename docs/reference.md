@@ -5,7 +5,7 @@ Look up the options of `install.sh`, what `env.sh` sets, the files of the repo a
 ## `install.sh`
 
 ```bash
-./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME] [--skip-account-check] [--no-check] [--full-check] [--dry-run] [--offline] [-h|--help]
+./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME] [--skip-account-check] [--no-check] [--full-check] [--dry-run] [--offline] [--sync-cluster NAME --sync-remote PATH [--sync-host HOST] [--sync-user USER] [--sync-port N] | --no-sync] [-h|--help]
 ```
 
 | Flag | Meaning |
@@ -18,6 +18,10 @@ Look up the options of `install.sh`, what `env.sh` sets, the files of the repo a
 | `--full-check` | In the self-check, run `crab validate` on every variable combination of each jobs file. Without it the check runs the first and the last combination only. |
 | `--dry-run` | Print every command and file write, run and write nothing. |
 | `--offline` | Use no network: every `pip` call reads wheels only from the folder in the environment variable `WHEELHOUSE` (default `.wheelhouse` in the umbrella folder). The installer stops if that folder is missing. Fill it on a machine with network, then copy the folder over. Run this in the umbrella folder: `pip download -d .wheelhouse setuptools pandas typer textual rich PyYAML platformdirs paramiko tomli_w`. `setuptools` builds the editable install of `sbatchman/`, and the other names are the packages SbatchMan needs. For the laptop role add `pysqlite3 matplotlib seaborn numpy`. CRAB needs its own packages too: `CRAB/pyproject.toml` lists them. |
+| `--sync-cluster NAME` | Laptop role only. Add a sync block for the umbrella folder to the `[[clusters]]` block `NAME` of SbatchMan's `remotes-config.toml`, so `sbatchman sync` can push your edits to the cluster. The installer backs the file up first, next to it (the name ends with the date and the time), and puts the backup back if the result does not parse. It creates the cluster block when the file has none. A block that already has the alias `umbrella` is left as it is. The cluster role refuses the flag. |
+| `--sync-remote PATH` | The umbrella folder on the cluster, for example `~/crab-sbatchman`. Needed with `--sync-cluster`. |
+| `--sync-host HOST`, `--sync-user USER`, `--sync-port N` | The login address, the user name there and the ssh port (default `22`). Used only to create a cluster block that the file does not have yet. |
+| `--no-sync` | Laptop role only. Write no sync block. |
 | `-h`, `--help` | Print the usage and exit. |
 
 SbatchMan comes from the `sbatchman/` folder of the umbrella, not from the package index (an editable install, version `2.0.4`). The installer runs `pip install -e` on that folder every time. The cluster role installs it as it is. The laptop role adds the extras `visualization` (the plots) and `ssh` (`sbatchman fetch`, `sync` and `remotes-config`).
