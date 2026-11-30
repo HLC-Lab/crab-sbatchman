@@ -110,10 +110,10 @@ Only the installer validates the CRAB JSON in a jobs file. It runs `sbatchman in
 On a laptop, run the installer with the laptop role. A bare `./install.sh` there installs the cluster role (see [Another cluster](presets.md#another-cluster)):
 
 ```bash
-./install.sh --role laptop 2>&1 | grep -E 'jobs file|install.sh:'
+./install.sh --role laptop --no-sync 2>&1 | grep -E 'jobs file|install.sh:'
 ```
 
-The command runs in the umbrella folder and prints one line for each jobs file and the verdict. A good result has `OK jobs file benchmarks/<benchmark>/<job>.yaml passes crab validate` for your file and ends with `install.sh: all checks passed`. A failure prints `FAIL jobs file` with the reason. The `grep` hides other errors and the exit code: without the line `install.sh: all checks passed`, run the command again without the `grep`.
+`--no-sync` keeps this check free of the sync block question and its note. The command runs in the umbrella folder and prints one line for each jobs file and the verdict. A good result has `OK jobs file benchmarks/<benchmark>/<job>.yaml passes crab validate` for your file and ends with `install.sh: all checks passed`. A failure prints `FAIL jobs file` with the reason. The `grep` hides other errors and the exit code: without the line `install.sh: all checks passed`, run the command again without the `grep`.
 
 On the cluster, run `./install.sh` for the same check. Run it for a new benchmark folder even if you do not need the check: it runs `sbatchman init` in every folder of `benchmarks/` that holds a `.yaml` file, and a folder becomes a SbatchMan project only then. Save the jobs file first. Without the project, `sbatchman launch` stops with `Error: SbatchMan root not found. Please run 'sbatchman init' or specify a directory.` Then check what SbatchMan would submit, without submitting anything:
 

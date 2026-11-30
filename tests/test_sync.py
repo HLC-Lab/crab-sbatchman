@@ -294,14 +294,33 @@ def fake_uname(tmp_path: Path, system: str) -> Path:
 def test_macos_uses_the_application_support_folder(tmp_path):
     root = make_umbrella(tmp_path)
     home = tmp_path / "home"
-    env = env_for(tmp_path)
+    mac_folder = home / "Library" / "Application Support" / "sbatchman"
+    # A real run asks the venv python (platformdirs): the stub answers like platformdirs does on a Mac.
+    env = env_for(tmp_path, STUB_USER_CONFIG_DIR=str(mac_folder))
     result = run_install(
         root, "--role", "laptop", "--no-check", *SYNC_FLAGS, env_extra=env, path_prefix=fake_uname(tmp_path, "Darwin")
     )
     assert result.returncode == 0, result.stderr
-    mac = home / "Library" / "Application Support" / "sbatchman" / "remotes-config.toml"
-    assert mac.is_file()
+    assert (mac_folder / "remotes-config.toml").is_file()
     assert not config_path(tmp_path).exists()
+
+
+def test_macos_dry_run_guesses_the_application_support_folder(tmp_path):
+    root = make_umbrella(tmp_path)
+    home = tmp_path / "home"
+    result = run_install(
+        root,
+        "--role",
+        "laptop",
+        "--no-check",
+        *SYNC_FLAGS,
+        "--dry-run",
+        env_extra=env_for(tmp_path),
+        path_prefix=fake_uname(tmp_path, "Darwin"),
+    )
+    assert result.returncode == 0, result.stderr
+    assert str(home / "Library" / "Application Support" / "sbatchman" / "remotes-config.toml") in result.stdout
+    assert not (home / "Library").exists()
 
 
 def test_linux_honours_xdg_config_home_and_falls_back_to_dot_config(tmp_path):
@@ -481,27 +500,54 @@ def test_the_prompt_text_lives_in_one_variable(tmp_path):
     assert 'read -r -p "$SYNC_PROMPT"' in text
 
 
-def terminal_install(root: Path, tmp_path: Path, answers: list[str], *args: str) -> subprocess.CompletedProcess:
-    """Runs the laptop install with a real terminal (a pty) on stdin and the answers typed ahead."""
+def terminal_install(
+    root: Path,
+    tmp_path: Path,
+    answers: list[str],
+    *args: str,
+    stderr_tty: bool = True,
+    timeout: int = 60,
+    env_extra: dict | None = None,
+) -> subprocess.CompletedProcess:
+    """Runs the laptop install with a real terminal (a pty) on stdin and the answers typed ahead.
+
+    stderr is the terminal too (the prompt is written there), unless stderr_tty is False: then it is
+    a pipe, like `./install.sh --role laptop 2>&1 | grep ...` or `2> log`. Whatever the terminal
+    shows comes back as .stderr. A child that is still running after `timeout` seconds is killed.
+    """
     master, slave = pty.openpty()
     env = dict(os.environ)
     for name in ("PYTHONPATH", "SBATCHMAN_CLUSTER_NAME"):
         env.pop(name, None)
     env.update(env_for(tmp_path))
+    env.update(env_extra or {})
+    proc = subprocess.Popen(
+        [str(root / "install.sh"), "--role", "laptop", "--no-check", *args],
+        cwd=root.parent,
+        env=env,
+        stdin=slave,
+        stdout=subprocess.PIPE,
+        stderr=slave if stderr_tty else subprocess.PIPE,
+        text=True,
+    )
+    os.close(slave)
     try:
-        proc = subprocess.Popen(
-            [str(root / "install.sh"), "--role", "laptop", "--no-check", *args],
-            cwd=root.parent,
-            env=env,
-            stdin=slave,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        os.close(slave)
         for answer in answers:
             os.write(master, (answer + "\n").encode())
-        out, err = proc.communicate(timeout=60)
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise
+        if stderr_tty:
+            shown = b""
+            try:
+                while chunk := os.read(master, 4096):
+                    shown += chunk
+            except OSError:  # EIO: every holder of the slave side has gone
+                pass
+            err = shown.decode(errors="replace")
     finally:
         os.close(master)
     return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
@@ -548,6 +594,183 @@ def test_a_sync_flag_means_no_question_even_at_a_terminal(tmp_path):
     assert len(sync_blocks(parsed(tmp_path), "leonardo")) == 1
 
 
+def test_stdin_a_terminal_but_stderr_a_pipe_asks_nothing_and_notes_it(tmp_path):
+    # `./install.sh --role laptop 2>&1 | grep ...`: the prompt would go into the pipe and the install would
+    # wait for an answer nobody sees. Nothing is typed here, so a question would run into the timeout.
+    root = make_umbrella(tmp_path)
+    result = terminal_install(root, tmp_path, [], stderr_tty=False, timeout=15)
+    assert result.returncode == 0, result.stderr
+    assert NOTE in result.stderr
+    assert "[Y/n]" not in result.stdout + result.stderr
+    assert not config_path(tmp_path).exists()
+    assert "install.sh finished: role laptop" in result.stdout
+
+
+# ---- rsync: without it SbatchMan copies with sftp, so no block is written ----
+
+WARNING_NO_RSYNC = (
+    "install.sh: warning: rsync is not installed; no sync block written. "
+    "Install rsync, then run ./install.sh --role laptop again."
+)
+
+
+def path_without_rsync(tmp_path: Path) -> str:
+    """A PATH with every tool of the real PATH except rsync (symlinks in one folder)."""
+    folder = tmp_path / "no-rsync-bin"
+    folder.mkdir()
+    for directory in os.environ["PATH"].split(os.pathsep):
+        if not os.path.isdir(directory):
+            continue
+        for entry in os.scandir(directory):
+            link = folder / entry.name
+            if entry.name == "rsync" or link.is_symlink() or entry.is_dir() or not os.access(entry.path, os.X_OK):
+                continue
+            link.symlink_to(entry.path)
+    assert shutil.which("rsync", path=str(folder)) is None
+    return str(folder)
+
+
+def test_without_rsync_no_block_is_written_and_the_warning_says_what_to_do(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = laptop(root, tmp_path, *SYNC_FLAGS, env={"PATH": path_without_rsync(tmp_path)})
+    assert result.returncode == 0, result.stderr
+    assert WARNING_NO_RSYNC in result.stderr
+    assert not config_path(tmp_path).exists()
+    assert "added the sync block" not in result.stdout
+    assert "install.sh finished: role laptop" in result.stdout
+
+
+def test_without_rsync_a_dry_run_prints_no_block_either(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = laptop(root, tmp_path, *SYNC_FLAGS, "--dry-run", env={"PATH": path_without_rsync(tmp_path)})
+    assert result.returncode == 0, result.stderr
+    assert WARNING_NO_RSYNC in result.stderr
+    assert "[[clusters.sync_dirs]]" not in result.stdout
+
+
+def test_without_rsync_nothing_is_asked_at_a_terminal(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = terminal_install(root, tmp_path, [], timeout=15, env_extra={"PATH": path_without_rsync(tmp_path)})
+    assert result.returncode == 0, result.stderr
+    assert WARNING_NO_RSYNC in result.stderr
+    assert "[Y/n]" not in result.stdout + result.stderr
+    assert not config_path(tmp_path).exists()
+
+
+def test_no_sync_with_rsync_missing_says_nothing(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = laptop(root, tmp_path, "--no-sync", env={"PATH": path_without_rsync(tmp_path)})
+    assert result.returncode == 0, result.stderr
+    assert "rsync" not in result.stderr
+
+
+# ---- the config folder comes from platformdirs (the venv python) when the venv exists ----
+
+
+def test_the_folder_comes_from_the_venv_python_in_a_real_run_and_from_the_shell_rule_in_a_dry_run(tmp_path):
+    root = make_umbrella(tmp_path)
+    folder = tmp_path / "from-platformdirs" / "sbatchman"
+    result = laptop(root, tmp_path, *SYNC_FLAGS, env={"STUB_USER_CONFIG_DIR": str(folder)})
+    assert result.returncode == 0, result.stderr
+    assert (folder / "remotes-config.toml").is_file()
+    assert not config_path(tmp_path).exists()
+    # A dry run has no venv: it guesses with the shell rule, whatever the venv python would say.
+    second = tmp_path / "second"
+    second.mkdir()
+    root2 = make_umbrella(second)
+    dry = laptop(root2, second, *SYNC_FLAGS, "--dry-run", env={"STUB_USER_CONFIG_DIR": str(folder)})
+    assert dry.returncode == 0, dry.stderr
+    assert str(second / "home" / "xdg" / "sbatchman" / "remotes-config.toml") in dry.stdout
+
+
+# ---- the folder on the cluster: an unquoted ~ was expanded by the laptop shell ----
+
+
+def test_a_remote_that_starts_with_the_laptop_home_gets_a_warning_and_is_still_written(tmp_path):
+    root = make_umbrella(tmp_path)
+    home = tmp_path / "home"
+    flags = [*SYNC_FLAGS[:-1], f"{home}/crab-sbatchman"]
+    result = laptop(root, tmp_path, *flags)
+    assert result.returncode == 0, result.stderr
+    assert "install.sh: warning: --sync-remote" in result.stderr
+    assert "expanded" in result.stderr and "'~/" in result.stderr
+    assert sync_blocks(parsed(tmp_path), "leonardo")[0]["remote"] == f"{home}/crab-sbatchman"
+
+
+@pytest.mark.parametrize("remote", ["~/crab-sbatchman", "/work/alice/crab-sbatchman"])
+def test_a_remote_that_is_not_under_the_laptop_home_gets_no_warning(tmp_path, remote):
+    root = make_umbrella(tmp_path)
+    result = laptop(root, tmp_path, *SYNC_FLAGS[:-1], remote)
+    assert result.returncode == 0, result.stderr
+    assert "warning" not in result.stderr
+
+
+# ---- ports are numbers, written in decimal ----
+
+
+def test_a_port_with_a_leading_zero_is_decimal_not_octal(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = laptop(root, tmp_path, *SYNC_FLAGS, "--sync-port", "08")
+    assert result.returncode == 0, result.stderr
+    assert parsed(tmp_path)["clusters"][0]["port"] == 8
+    assert "value too great" not in result.stderr
+
+
+@pytest.mark.parametrize("port", ["0", "000", "65536", "0065536", "8o", "-1"])
+def test_ports_outside_1_to_65535_are_refused(tmp_path, port):
+    root = make_umbrella(tmp_path)
+    result = laptop(root, tmp_path, *SYNC_FLAGS, "--sync-port", port)
+    assert result.returncode == 2
+    assert "--sync-port must be a number from 1 to 65535" in result.stderr
+    assert "value too great" not in result.stderr
+
+
+def test_the_usage_lines_of_the_role_and_the_cluster_flags_line_up():
+    usage = subprocess.run([str(INSTALL), "--help"], capture_output=True, text=True).stdout.splitlines()
+    role = next(line for line in usage if line.startswith("  --role ROLE"))
+    cluster = next(line for line in usage if line.startswith("  --cluster NAME"))
+    assert role.index("cluster (default)") == cluster.index("the cluster this install")
+    assert "'~/crab-sbatchman'" in "\n".join(usage)
+
+
+# ---- a folder or a file that cannot be written gives one line, not a traceback ----
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")
+def test_a_config_folder_that_cannot_be_written_gives_one_line_and_leaves_the_file(tmp_path):
+    root = make_umbrella(tmp_path)
+    config = config_path(tmp_path)
+    _write(config, MIDDLE)
+    config.parent.chmod(0o500)
+    try:
+        result = laptop(root, tmp_path, *SYNC_FLAGS)
+    finally:
+        config.parent.chmod(0o700)
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr
+    assert "install.sh: sync block not written: cannot back up" in result.stderr
+    assert "The old file is back" not in result.stderr
+    assert config.read_text() == MIDDLE
+    assert "install.sh finished" in result.stdout
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")
+def test_a_new_file_in_a_folder_that_cannot_be_written_says_nothing_about_an_old_file(tmp_path):
+    root = make_umbrella(tmp_path)
+    parent = config_path(tmp_path).parent.parent
+    parent.mkdir(parents=True)
+    parent.chmod(0o500)
+    try:
+        result = laptop(root, tmp_path, *SYNC_FLAGS)
+    finally:
+        parent.chmod(0o700)
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr
+    assert "sync block not written: cannot write" in result.stderr
+    assert "The old file is back" not in result.stderr
+    assert "could not restore" not in result.stderr
+
+
 # ---- the docs teach the same block the installer writes ----
 
 
@@ -565,3 +788,38 @@ def test_the_connect_page_shows_the_block_the_installer_writes():
     # SbatchMan's --cluster flag does not pick the configs block yet, so no page teaches it.
     for page in (REPO / "docs").glob("*.md"):
         assert not re.search(r"sbatchman [^\n`]*--cluster", page.read_text()), page.name
+
+
+def test_the_docs_put_rsync_before_the_dry_run_and_quote_the_remote_folder():
+    connect = (REPO / "docs" / "connect.md").read_text()
+    assert "rsync must be installed on the laptop and on the cluster" in connect
+    assert connect.index("rsync must be installed") < connect.index("sbatchman sync --dry-run")
+    for offender in ("CRAB/.venv", "CRAB/local/receipts", "site/local.env", "SbatchMan"):
+        assert offender in connect.split("Never pass `-b sftp`")[1].split("Next:")[0]
+    assert "--sync-remote '~/crab-sbatchman'" in connect
+    for page in ("connect.md", "reference.md"):
+        assert "--sync-remote ~/" not in (REPO / "docs" / page).read_text(), page
+
+
+def test_the_docs_name_sbatchmans_default_excludes_as_listed_in_its_source():
+    ssh = REPO / "sbatchman" / "src" / "sbatchman" / "remote" / "ssh.py"
+    if not ssh.is_file():
+        pytest.skip("the sbatchman submodule is not checked out")
+    config = tomllib.loads(re.search(r'DEFAULT_CONFIG: str = """\\\n(.*?)"""', ssh.read_text(), flags=re.DOTALL).group(1))
+    names = set(config["global"]["common_excludes"]) | set(config["global"]["sync_excludes"])
+    connect = (REPO / "docs" / "connect.md").read_text()
+    # .git and __pycache__ are not worth a mention: nobody names a benchmark folder like that.
+    for name in names - {".git", "__pycache__"}:
+        assert f"`{name}`" in connect, name
+
+
+def test_the_campaigns_page_runs_the_laptop_install_through_grep_with_no_sync():
+    campaigns = (REPO / "docs" / "campaigns.md").read_text()
+    assert "./install.sh --role laptop --no-sync 2>&1 | grep" in campaigns
+    assert "./install.sh --role laptop 2>&1 | grep" not in campaigns
+
+
+def test_the_install_page_tells_the_laptop_reader_about_the_sync_question():
+    install = (REPO / "docs" / "install.md").read_text()
+    assert "--no-sync" in install and "connect.md#send-your-edits-to-the-cluster" in install
+    assert len(install.splitlines()) <= 85

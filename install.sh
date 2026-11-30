@@ -11,7 +11,7 @@ Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
                     [--offline] [--sync-cluster NAME --sync-remote PATH [--sync-host HOST]
                     [--sync-user USER] [--sync-port N] | --no-sync] [-h|--help]
 
-  --role ROLE     cluster (default): CRAB, SbatchMan and the configs file.
+  --role ROLE      cluster (default): CRAB, SbatchMan and the configs file.
                    laptop: CRAB with the web dashboard and SbatchMan with its plots and its
                    fetch and sync commands. SbatchMan comes from the sbatchman/ folder of this
                    repository (an editable install), never from the package index.
@@ -49,15 +49,19 @@ Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
   on macOS) after a backup of the old file; the file is restored if the result does not parse.
   --sync-cluster NAME   the cluster block (its name) to add the sync block to. It is created when
                         the file has none: then --sync-host and --sync-user are needed too.
-  --sync-remote PATH    the umbrella folder on the cluster ('~/' is allowed). Needed with
-                        --sync-cluster.
+  --sync-remote PATH    the umbrella folder on the cluster, for example '~/crab-sbatchman'. Keep the
+                        quotes: without them your shell turns ~ into your home folder here. Needed
+                        with --sync-cluster.
   --sync-host HOST      the login address, for a cluster block that does not exist yet.
   --sync-user USER      the user name there, for a cluster block that does not exist yet.
   --sync-port N         the ssh port (default 22), for a cluster block that does not exist yet.
   --no-sync             write no sync block (and do not ask).
-  Without --sync-cluster and --no-sync, a laptop install at a terminal asks first (Enter means
-  yes) and then for the cluster name (default leonardo), its address, your user name, the ssh
-  port and the folder on the cluster. Without a terminal it prints a note and writes nothing.
+  Without --sync-cluster and --no-sync, a laptop install asks first (Enter means yes) and then
+  for the cluster name (default leonardo), its address, your user name, the ssh port and the
+  folder on the cluster. It asks only when stdin and stderr are both a terminal: with a pipe
+  (2>&1 | grep ...) or a script it prints a note and writes nothing.
+  Without rsync on PATH no block is written (SbatchMan would copy with sftp, which ignores the
+  excludes); the installer says so and goes on.
   With --dry-run the block is printed and nothing is written.
 EOF
 }
@@ -177,6 +181,16 @@ if [[ $CLUSTER_GIVEN -eq 1 ]]; then
     check_cluster_name "$CLUSTER_FLAG"
 fi
 
+# valid_port VALUE: digits only, 1 to 65535. Leading zeros are decimal ("08" is 8): they are cut off
+# before the one number comparison, so bash never reads the value as octal.
+valid_port() {
+    local p="$1"
+    [[ "$p" =~ ^[0-9]+$ ]] || return 1
+    p="${p#"${p%%[!0]*}"}"
+    [[ -n "$p" && ${#p} -le 5 ]] || return 1
+    [[ "$p" -le 65535 ]]
+}
+
 # The sync flags are for the laptop role and are never ignored: the cluster role refuses them, and
 # a wrong combination stops here, before anything is installed.
 if [[ -n "$SYNC_FIRST_FLAG" ]]; then
@@ -198,7 +212,12 @@ if [[ -n "$SYNC_FIRST_FLAG" ]]; then
             echo "install.sh: --sync-cluster needs --sync-remote PATH, the umbrella folder on the cluster" >&2
             exit 2
         fi
-        if [[ -n "$SYNC_PORT" ]] && { [[ ! "$SYNC_PORT" =~ ^[0-9]+$ ]] || [[ "$SYNC_PORT" -lt 1 || "$SYNC_PORT" -gt 65535 ]]; }; then
+        # An unquoted ~/folder is expanded by the laptop's shell into the laptop's home: warn, but write it
+        # as given (the cluster may really have the same path).
+        if [[ -n "${HOME%/}" && ( "$SYNC_REMOTE" == "${HOME%/}" || "$SYNC_REMOTE" == "${HOME%/}"/* ) ]]; then
+            echo "install.sh: warning: --sync-remote $SYNC_REMOTE starts with your home folder on this machine; the shell probably expanded a ~ before install.sh saw it. To name a folder in your home on the cluster, quote it: --sync-remote '~/crab-sbatchman'" >&2
+        fi
+        if [[ -n "$SYNC_PORT" ]] && ! valid_port "$SYNC_PORT"; then
             echo "install.sh: --sync-port must be a number from 1 to 65535" >&2
             exit 2
         fi
@@ -697,13 +716,17 @@ if dry:
 
 backup = None
 if old is not None:
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    backup = config.with_name(f"{config.name}.bak-{stamp}")
-    count = 0
-    while backup.exists():
-        count += 1
-        backup = config.with_name(f"{config.name}.bak-{stamp}-{count}")
-    shutil.copy2(config, backup)
+    try:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        backup = config.with_name(f"{config.name}.bak-{stamp}")
+        count = 0
+        while backup.exists():
+            count += 1
+            backup = config.with_name(f"{config.name}.bak-{stamp}-{count}")
+        shutil.copy2(config, backup)
+    except OSError as error:
+        fail(f"cannot back up {config} ({error}). The file is as it was")
+restored = False
 try:
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_bytes(new.encode("utf-8"))
@@ -718,24 +741,35 @@ except OSError as error:
 if problem:
     try:
         if old is None:
-            config.unlink()
+            config.unlink(missing_ok=True)
         else:
             config.write_bytes(old)
+            restored = True
     except OSError as error:
         print(f"install.sh: could not restore {config} ({error}); the copy is {backup}", file=sys.stderr)
-    extra = f" The old file is back; a copy is also in {backup}." if backup else ""
+    extra = f" The old file is back; a copy is also in {backup}." if restored else ""
     fail(f"{problem}.{extra}")
 print(f"install.sh: added the sync block {where}" + (f" (backup: {backup})" if backup else ""))
 print(block, end="")
 PY
 
-# sync_config_dir: where SbatchMan keeps remotes-config.toml (the rule of platformdirs): macOS
-# ~/Library/Application Support/sbatchman, elsewhere $XDG_CONFIG_HOME/sbatchman or ~/.config/sbatchman.
+# sync_config_dir: where SbatchMan keeps remotes-config.toml. SbatchMan asks platformdirs
+# (user_config_dir("sbatchman", "sbatchman"), sbatchman/src/sbatchman/remote/ssh.py), so a real run
+# asks the venv python, which has platformdirs. A dry run has no venv, and so it guesses with the
+# rule of platformdirs: macOS ~/Library/Application Support/sbatchman, elsewhere
+# $XDG_CONFIG_HOME/sbatchman or ~/.config/sbatchman. The guess is also the fallback when the venv
+# python gives no answer.
 sync_config_dir() {
-    local base="${XDG_CONFIG_HOME:-}"
+    local base="${XDG_CONFIG_HOME:-}" asked
     if [[ -z "${HOME:-}" ]]; then
         echo "install.sh: HOME is not set, so the SbatchMan config folder cannot be found" >&2
         return 1
+    fi
+    if [[ $DRY_RUN -eq 0 && -x "$VENV_BIN/python" ]]; then
+        if asked="$("$VENV_BIN/python" -c 'import platformdirs; print(platformdirs.user_config_dir("sbatchman","sbatchman"))' 2>/dev/null)" && [[ "$asked" == /* ]]; then
+            printf '%s' "$asked"
+            return 0
+        fi
     fi
     if [[ "$(uname -s)" == Darwin ]]; then
         printf '%s' "$HOME/Library/Application Support/sbatchman"
@@ -789,7 +823,7 @@ sync_ask() {
             echo "install.sh: note: no sync block written (the address and the user name are needed, letters, digits, '_', '.', ':' and '-' only)"
             return 1
         fi
-        if [[ ! "$SYNC_PORT" =~ ^[0-9]+$ ]] || [[ "$SYNC_PORT" -lt 1 || "$SYNC_PORT" -gt 65535 ]]; then
+        if ! valid_port "$SYNC_PORT"; then
             echo "install.sh: note: no sync block written (the port must be a number from 1 to 65535)"
             return 1
         fi
@@ -803,17 +837,26 @@ sync_ask() {
     return 0
 }
 
+# Without rsync, 'sbatchman sync' falls back to sftp (resolve_backend in ssh.py), which matches an
+# exclude by file name only, ignores folder patterns such as CRAB/.venv and ignores --dry-run: it
+# would push the laptop's venv over the cluster's. So no block is written, and nothing is asked.
+# The question runs only when stdin and stderr are both a terminal: read -p writes the prompt to
+# stderr, and a pipe (2>&1 | grep ...) would hide it while the install waits for an answer.
 if [[ "$ROLE" == laptop && $NO_SYNC -eq 0 ]]; then
-    if [[ $SYNC_CLUSTER_GIVEN -eq 0 ]]; then
-        if [[ -t 0 ]]; then
-            sync_ask || true
-        else
-            echo "install.sh: note: no sync block written (pass --sync-cluster NAME ...)" >&2
+    if ! command -v rsync >/dev/null 2>&1; then
+        echo "install.sh: warning: rsync is not installed; no sync block written. Install rsync, then run ./install.sh --role laptop again." >&2
+    else
+        if [[ $SYNC_CLUSTER_GIVEN -eq 0 ]]; then
+            if [[ -t 0 && -t 2 ]]; then
+                sync_ask || true
+            else
+                echo "install.sh: note: no sync block written (pass --sync-cluster NAME ...)" >&2
+            fi
         fi
-    fi
-    if [[ $SYNC_CLUSTER_GIVEN -eq 1 ]]; then
-        if ! write_sync_block; then
-            SYNC_FAILED=1
+        if [[ $SYNC_CLUSTER_GIVEN -eq 1 ]]; then
+            if ! write_sync_block; then
+                SYNC_FAILED=1
+            fi
         fi
     fi
 fi

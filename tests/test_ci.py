@@ -16,6 +16,7 @@ MACOS_PATHS = {
     "tests/test_install.py",
     "tests/test_laptop.py",
     "tests/test_env.py",
+    "tests/test_sync.py",
     "CRAB",
     "crab-wrappers",
     "sbatchman",
@@ -73,7 +74,7 @@ def test_macos_workflow_proves_bash_3_2_and_runs_the_real_laptop_installer_twice
     assert "/bin/bash" in text and "BASH_VERSINFO[0]" in text and "-eq 3" in text
     assert "pip install pytest pyyaml" in text
     assert "UMBRELLA_TEST_BASH=/bin/bash" in text
-    for name in ("test_install.py", "test_laptop.py", "test_bash32.py", "test_env.py"):
+    for name in ("test_install.py", "test_laptop.py", "test_bash32.py", "test_env.py", "test_sync.py"):
         assert f"tests/{name}" in text
     assert text.count("/bin/bash ./install.sh --role laptop") == 2
     assert text.count("install.sh: all checks passed") >= 2

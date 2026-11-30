@@ -197,6 +197,9 @@ def build_scenario(base: Path, local_env: str | None) -> tuple[Path, Path]:
     stubs = base / "stubs"
     _write(stubs / "python3", STUB_SHELL_PYTHON, executable=True)
     _write(stubs / "make", STUB_MAKE, executable=True)
+    # The image has no rsync either: without one the laptop install prints a warning instead of the
+    # sync note, and the two sides would differ.
+    _write(stubs / "rsync", "#!/bin/sh\nexit 0\n", executable=True)
     return root, stubs
 
 

@@ -45,10 +45,24 @@ cp stub/python stub/pip stub/crab .venv/bin/
 
 # The venv's python is the interpreter running the tests (it has PyYAML), unless STUB_PYTHON_FAIL
 # is set: then it answers every call with exit 1, like a venv whose Python is too old.
+# $STUB_USER_CONFIG_DIR stands for platformdirs.user_config_dir on another system (macOS): the one
+# call that asks for it gets that path.
 STUB_PYTHON = """\
 #!/bin/sh
 if [ -n "$STUB_PYTHON_FAIL" ]; then exit 1; fi
+if [ -n "$STUB_USER_CONFIG_DIR" ]; then
+  case "$*" in
+    *user_config_dir*) echo "$STUB_USER_CONFIG_DIR"; exit 0 ;;
+  esac
+fi
 exec "@PYTHON@" "$@"
+"""
+
+# A machine without rsync still runs the tests that write the sync block: an rsync that does nothing
+# is appended to the end of PATH, and only when PATH has none.
+STUB_RSYNC = """\
+#!/bin/sh
+exit 0
 """
 
 JOBS_FILE = """\
@@ -239,6 +253,9 @@ def run_install(
     )
     if path_prefix is not None:
         env["PATH"] = f"{path_prefix}{os.pathsep}{env['PATH']}"
+    if shutil.which("rsync", path=env["PATH"]) is None:
+        _write(root.parent / "rsync-stub" / "rsync", STUB_RSYNC, executable=True)
+        env["PATH"] += f"{os.pathsep}{root.parent / 'rsync-stub'}"
     env.update(env_extra or {})
     # UMBRELLA_TEST_BASH=/bin/bash starts install.sh under that bash (the macOS CI job uses bash 3.2).
     bash = os.environ.get("UMBRELLA_TEST_BASH")

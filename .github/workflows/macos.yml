@@ -9,6 +9,7 @@ on:
       - tests/test_install.py
       - tests/test_laptop.py
       - tests/test_env.py
+      - tests/test_sync.py
       - CRAB
       - crab-wrappers
       - sbatchman
@@ -20,6 +21,7 @@ on:
       - tests/test_install.py
       - tests/test_laptop.py
       - tests/test_env.py
+      - tests/test_sync.py
       - CRAB
       - crab-wrappers
       - sbatchman
@@ -53,7 +55,7 @@ jobs:
       - name: Installer tests under bash 3.2
         run: |
           UMBRELLA_TEST_BASH=/bin/bash python -m pytest -q \
-            tests/test_install.py tests/test_laptop.py tests/test_bash32.py tests/test_env.py
+            tests/test_install.py tests/test_laptop.py tests/test_bash32.py tests/test_env.py tests/test_sync.py
       - name: The laptop installer and its self-check
         run: |
           /bin/bash ./install.sh --role laptop > install-1.log 2>&1 || { cat install-1.log; exit 1; }
