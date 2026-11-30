@@ -7,7 +7,9 @@ The real validation runs the pinned CRAB code (`CRAB/src` of this repository, pu
 import importlib
 import itertools
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -22,14 +24,26 @@ TEMPLATE = REPO / "configs" / "leonardo.yaml"
 
 JOBS_FILES = {
     "blink": ["smoke.yaml", "blink-noise.yaml", "a2a-vs-a2a.yaml", "a2a-vs-incast.yaml"],
+    "qe": ["qe-alone.yaml", "qe-noise.yaml", "cp-alone.yaml"],
 }
 JOBS_PATHS = [BENCHMARKS / folder / name for folder, names in JOBS_FILES.items() for name in names]
-READMES = [BENCHMARKS / "blink" / "README.md"]
+QE_PATHS = [BENCHMARKS / "qe" / name for name in JOBS_FILES["qe"]]
+READMES = [
+    BENCHMARKS / "blink" / "README.md",
+    BENCHMARKS / "qe" / "README.md",
+    BENCHMARKS / "qe" / "qe" / "README.md",
+]
+QE_INPUTS = [BENCHMARKS / "qe" / "qe" / "si-scf.in", BENCHMARKS / "qe" / "qe" / "si-cp.in"]
+# The input each QE jobs file reads from benchmarks/qe/qe.
+QE_INPUT_OF = {"qe-alone.yaml": "si-scf.in", "qe-noise.yaml": "si-scf.in", "cp-alone.yaml": "si-cp.in"}
+# The pseudopotential is downloaded by get-upf.sh and git-ignored: tests must pass without it.
+UPF = BENCHMARKS / "qe" / "qe" / "Si.pz-vbc.UPF"
+GET_UPF = BENCHMARKS / "qe" / "qe" / "get-upf.sh"
 
 CONFIGS_PATH = "../../.local/configs.leonardo.yaml"
 TOKENS = {"<YOUR_ACCOUNT>", "<SLURM_PARTITION>", "<SLURM_QOS>", "<CRAB_DIR>"}
-# A quoted heredoc (<<'JSON') keeps the text as it is; an unquoted one (<<JSON) lets the shell
-# expand $SBATCHMAN_WD in the paths.
+# A quoted heredoc (<<'JSON') keeps the text as it is; the QE files use an unquoted one (<<JSON)
+# so the shell expands $SBATCHMAN_WD in the input paths.
 HEREDOC = re.compile(r"<<'?JSON'?\n(.*?)\nJSON\n", re.DOTALL)
 
 
@@ -87,7 +101,7 @@ def pinned_crab() -> Any:
 
 
 def test_the_expected_files_exist() -> None:
-    for path in [TEMPLATE, *JOBS_PATHS, *READMES]:
+    for path in [TEMPLATE, *JOBS_PATHS, *READMES, *QE_INPUTS]:
         assert path.is_file(), path
 
 
@@ -124,7 +138,7 @@ def test_the_template_has_exactly_the_four_tokens() -> None:
     assert set(re.findall(r"<[A-Z_]+>", text)) == TOKENS
 
 
-def test_the_filled_template_is_the_leonardo_cluster_with_the_cpu_config() -> None:
+def test_the_filled_template_is_the_leonardo_cluster_with_both_config_names() -> None:
     doc = yaml.safe_load(_fill(TEMPLATE.read_text()))
 
     assert not re.search(r"<[A-Z_]+>", _fill(TEMPLATE.read_text()))
@@ -133,7 +147,7 @@ def test_the_filled_template_is_the_leonardo_cluster_with_the_cpu_config() -> No
     assert doc["leonardo"]["default_conf"]["partition"] == "testpart"
     assert doc["leonardo"]["default_conf"]["qos"] == "testqos"
     names = [config["name"] for config in doc["leonardo"]["configs"]]
-    assert names == ["crab_run_{nodes}"]
+    assert names == ["crab_run_{nodes}", "crab_qe_{nodes}"]
     env = doc["leonardo"]["default_conf"]["env"]
     assert "CRAB_ROOT=/opt/umbrella/CRAB" in env
     assert "CRAB_PATH_WRAPPERS=/opt/umbrella/CRAB/wrappers" in env
@@ -147,6 +161,19 @@ def test_the_filled_template_is_the_leonardo_cluster_with_the_cpu_config() -> No
             assert values["nodes"] in doc["variables"]["nodes"], path.name
 
 
+@pytest.mark.parametrize("path", QE_PATHS, ids=lambda p: p.name)
+def test_the_qe_files_read_input_and_pseudos_from_this_folder(path: Path) -> None:
+    job = _load(path)["jobs"][0]
+    text = path.read_text()
+
+    # The heredoc is unquoted so the shell expands $SBATCHMAN_WD: no other `$` or backtick may be in it.
+    assert "<<JSON\n" in job["preprocess"]
+    assert "<<'JSON'" not in job["preprocess"]
+    assert "$CRAB_ROOT/examples" not in text
+    assert f"$SBATCHMAN_WD/qe/{QE_INPUT_OF[path.name]}" in _heredoc(job)
+    assert not re.search(r"[$`]", _heredoc(job).replace("$SBATCHMAN_WD", ""))
+
+
 @pytest.mark.parametrize("path", JOBS_PATHS, ids=lambda p: p.name)
 def test_every_embedded_config_passes_crab_validation(
     path: Path, pinned_crab: Any, monkeypatch: pytest.MonkeyPatch
@@ -156,15 +183,14 @@ def test_every_embedded_config_passes_crab_validation(
     monkeypatch.setenv("CRAB_ROOT", str(REPO / "CRAB"))
     doc = _load(path)
     job = doc["jobs"][0]
+    qe_dir = BENCHMARKS / "qe"
     checked = 0
 
     for values in _combinations(doc):
         text = _heredoc(job)
         for name, value in values.items():
             text = text.replace("{" + name + "}", str(value))
-        text = text.replace("$SBATCHMAN_WD", str(path.parent)).replace(
-            "$CRAB_ROOT", str(REPO / "CRAB")
-        )
+        text = text.replace("$SBATCHMAN_WD", str(qe_dir)).replace("$CRAB_ROOT", str(REPO / "CRAB"))
         assert not re.search(r"\{[a-z_]+\}", text)
         config = json.loads(text)
 
@@ -174,14 +200,107 @@ def test_every_embedded_config_passes_crab_validation(
         for experiment in config["experiments"].values():
             for app in experiment["apps"].values():
                 assert wrapper_path_problem(app["path"]) is None, app["path"]
+                if "input_file" in app:
+                    assert Path(app["input_file"]) == qe_dir / "qe" / QE_INPUT_OF[path.name]
+                    assert Path(app["input_file"]).is_file()
+                    assert Path(app["pseudo_dir"]) == qe_dir / "qe"
+                    assert Path(app["pseudo_dir"]).is_dir()
         checked += 1
 
     assert checked == len(_combinations(doc)) >= 1
 
 
 def test_no_set_cluster_name_and_no_checkout_example_path() -> None:
-    """env.sh exports SBATCHMAN_CLUSTER_NAME, and no jobs file reaches into the CRAB checkout."""
+    """env.sh exports SBATCHMAN_CLUSTER_NAME, and the QE input comes from benchmarks/qe/qe."""
     for path in [*_all_files(BENCHMARKS), *_all_files(REPO / "configs")]:
         assert "set-cluster-name" not in path.read_text(errors="replace"), path
     for path in JOBS_PATHS:
         assert "$CRAB_ROOT/examples" not in path.read_text(), path
+
+
+def test_the_pseudopotential_is_downloaded_not_committed() -> None:
+    expected = "e8d933754cd51c6bb4b2a809151f89e0647e53d878bab88d26e1b5a5d68d5217"
+    script = GET_UPF.read_text()
+
+    assert GET_UPF.is_file()
+    assert os.access(GET_UPF, os.X_OK)
+    assert script.startswith("#!/usr/bin/env bash\n")
+    assert f'EXPECTED_SHA256="{expected}"' in script
+    assert UPF.name in script
+    ignored = (REPO / ".gitignore").read_text().splitlines()
+    assert "benchmarks/qe/qe/Si.pz-vbc.UPF" in ignored
+
+
+def test_the_download_script_is_valid_bash() -> None:
+    result = subprocess.run(["bash", "-n", str(GET_UPF)], capture_output=True, text=True)
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("path", QE_INPUTS, ids=lambda p: p.name)
+def test_the_qe_input_names_the_pseudopotential_the_script_downloads(path: Path) -> None:
+    species = path.read_text()
+
+    assert f" {UPF.name}\n" in species
+
+
+def test_the_qe_input_writes_no_wavefunctions_or_charge_density() -> None:
+    text = QE_INPUTS[0].read_text()
+    control = re.search(r"&CONTROL\n(.*?)\n/\n", text, re.DOTALL)
+
+    assert control, "no &CONTROL namelist in si-scf.in"
+    assert re.search(r"^\s*disk_io\s*=\s*'none'\s*$", control.group(1), re.MULTILINE)
+
+
+@pytest.mark.parametrize("path", QE_PATHS, ids=lambda p: p.name)
+def test_the_qe_files_delete_the_run_folders_of_successful_runs(path: Path) -> None:
+    config = json.loads(_heredoc(_load(path)["jobs"][0]).replace("$SBATCHMAN_WD", "/wd"))
+
+    # CRAB merges global_options and local_options per experiment (a local value wins), then
+    # reads retain_files from the merge.
+    assert config["experiments"]
+    for name, experiment in config["experiments"].items():
+        merged = {**config.get("global_options", {}), **experiment.get("local_options", {})}
+        assert merged.get("retain_files") is False, name
+
+
+def test_the_qe_gpu_config_asks_for_exclusive_nodes() -> None:
+    doc = yaml.safe_load(_fill(TEMPLATE.read_text()))
+    configs = {config["name"]: config for config in doc["leonardo"]["configs"]}
+
+    assert configs["crab_qe_{nodes}"]["exclusive"] is True
+    assert "exclusive" not in doc["leonardo"]["default_conf"]
+    assert {2, 4} <= set(doc["variables"]["nodes"])
+
+
+def test_qe_noise_runs_on_four_nodes_split_evenly_with_few_runs() -> None:
+    doc = _load(BENCHMARKS / "qe" / "qe-noise.yaml")
+    config = json.loads(_heredoc(doc["jobs"][0]).replace("$SBATCHMAN_WD", "/wd"))
+
+    assert doc["variables"]["nodes"] == [4]
+    assert config["global_options"]["numnodes"] == "{nodes}"
+    assert 0 < int(config["global_options"]["minruns"]) <= 5
+    assert config["experiments"]
+    for name, experiment in config["experiments"].items():
+        partitions = experiment["local_options"]["allocation"]["partitions"]
+        # 50/50 of 4 nodes: QE gets 2 nodes, so its traffic crosses the network.
+        assert partitions == {"victim": {"share": 50}, "aggressor": {"share": 50}}, name
+
+
+@pytest.mark.parametrize(
+    "path", [BENCHMARKS / "qe" / "qe-noise.yaml", BENCHMARKS / "qe" / "README.md"], ids=lambda p: p.name
+)
+def test_qe_noise_docs_say_to_export_the_one_switch_request(path: Path) -> None:
+    assert "SBATCH_REQ_SWITCH=1" in path.read_text()
+
+
+def test_the_cp_input_runs_250_steps_and_the_cp_job_runs_the_cp_wrapper() -> None:
+    text = (BENCHMARKS / "qe" / "qe" / "si-cp.in").read_text()
+    config = json.loads(_heredoc(_load(BENCHMARKS / "qe" / "cp-alone.yaml")["jobs"][0]).replace("$SBATCHMAN_WD", "/wd"))
+    apps = [app for experiment in config["experiments"].values() for app in experiment["apps"].values()]
+
+    assert re.search(r"^\s*calculation\s*=\s*'cp'", text, re.MULTILINE)
+    assert re.search(r"^\s*nstep\s*=\s*250\s*,?\s*$", text, re.MULTILINE)
+    assert [app["path"] for app in apps] == ["quantum-espresso/cp/v7.py"]
+    assert config["global_options"]["numnodes"] == "{nodes}"
+    assert _load(BENCHMARKS / "qe" / "cp-alone.yaml")["variables"]["nodes"] == [1]
