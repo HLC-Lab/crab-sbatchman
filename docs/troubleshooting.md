@@ -233,7 +233,7 @@ The second: the folder is new, and `./install.sh` has not turned it into a Sbatc
 
 ### A job shows FAILED or TIMEOUT in sbatchman status
 
-Read `stderr.log` and `stdout.log` in the job folder, `SbatchMan/experiments/<cluster>/<config>/<tag>/<timestamp>/`. The files `bindings_app_0.log` and `error_app_0.log` in each experiment folder hold the output of each app.
+Read `stderr.log` and `stdout.log` in the job folder, `SbatchMan/experiments/<cluster>/<config>/<tag>/<timestamp>/`. Each app's own output is in `logs/run_1/app_0.out` and `.err` in the experiment folder (one `run_N` folder per run, one pair per app). `bindings_app_0.log` and `error_app_0.log` there add the launcher's messages and the failure.
 
 `TIMEOUT` means Slurm stopped the job at its `time` limit, 30 minutes in `configs/clusters.yaml`. Raise `time` there and run `./install.sh`.
 Then launch again with `--force`.
@@ -288,7 +288,7 @@ A folder you made yourself needs one: [Use the shared parser](plots.md#use-the-s
 
 ### "parser: ...: file skipped (no data rows)"
 
-The job ended, but its `data_app_0.csv` has no rows, so the plots stay empty. A failed run does not fail the job. Read `bindings_app_0.log` and `error_app_0.log` in that experiment folder, and the job's `stderr.log`.
+The job ended, but its `data_app_0.csv` has no rows, so the plots stay empty. A failed run does not fail the job. Read the app output in `logs/run_1/app_0.out` and `.err`, then `bindings_app_0.log` and `error_app_0.log`, all in that experiment folder, and the job's `stderr.log`.
 
 ### `sbatchman visualize` runs out of memory or is slow with many jobs
 
