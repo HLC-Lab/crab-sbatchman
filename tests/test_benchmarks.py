@@ -304,3 +304,13 @@ def test_the_cp_input_runs_250_steps_and_the_cp_job_runs_the_cp_wrapper() -> Non
     assert [app["path"] for app in apps] == ["quantum-espresso/cp/v7.py"]
     assert config["global_options"]["numnodes"] == "{nodes}"
     assert _load(BENCHMARKS / "qe" / "cp-alone.yaml")["variables"]["nodes"] == [1]
+
+
+def test_no_qe_file_claims_pw_out_is_deleted_with_the_run_folder() -> None:
+    # CRAB copies the wrapper's artifacts (pw.out, cp.out) to <experiment>/artifacts before the
+    # retain_files cleanup, so pw.out survives it.
+    for path in (BENCHMARKS / "qe").rglob("*"):
+        if path.is_file() and not path.is_symlink() and path.suffix in {".yaml", ".md", ".in", ".sh"}:
+            text = path.read_text()
+            assert "pw.out goes with it" not in text, path
+            assert "pw.out included" not in text, path

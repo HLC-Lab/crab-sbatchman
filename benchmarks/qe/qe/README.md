@@ -41,4 +41,4 @@ experiment until it converges (10 successful runs by default; `qe-noise.yaml` as
 short. To make a run longer or shorter, change the supercell, `ecutwfc` (the plane-wave cutoff, in
 Ry) or the k-point grid on the `K_POINTS` line, and time it on the cluster.
 
-Disk: with `disk_io = 'none'` a run leaves nothing but a few KB. The jobs files also set `"retain_files": false`, so CRAB deletes the folder of every successful run, `pw.out` included. A failed run keeps its folder for debugging.
+Disk: with `disk_io = 'none'` a run leaves nothing but a few KB. The jobs files also set `"retain_files": false`, so CRAB deletes the folder of every successful run. `pw.out` is copied first and kept under `<experiment>/artifacts/run_<n>/app_0/pw.out` (for `cp.x`, `cp.out`); the metrics stay in the results. A failed run keeps its whole folder for debugging.
