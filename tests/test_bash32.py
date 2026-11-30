@@ -79,6 +79,7 @@ def test_configs_substitution_is_literal_for_pattern_special_characters(tmp_path
     assert result.returncode == 0, result.stderr
     filled = (root / ".local" / "configs.yaml").read_text()
     assert filled == (
+        "leonardo:\n"
         "account: A.B-c_1\n"
         'partition: p&q/r*s\\t"u\n'
         "qos: &&x\n"
@@ -89,11 +90,11 @@ def test_configs_substitution_is_literal_for_pattern_special_characters(tmp_path
 
 def test_configs_template_without_final_newline_stays_byte_exact(tmp_path):
     root = make_umbrella(tmp_path)
-    _write(root / "configs" / "clusters.yaml", "account: <YOUR_ACCOUNT>\n\n\n  tail: <SLURM_QOS>")
+    _write(root / "configs" / "clusters.yaml", "leonardo:\naccount: <YOUR_ACCOUNT>\n\n\n  tail: <SLURM_QOS>")
     result = run_install(root, "--account", "ACC", "--no-check")
     assert result.returncode == 0, result.stderr
     filled = (root / ".local" / "configs.yaml").read_bytes()
-    assert filled == b"account: ACC\n\n\n  tail: testqos"
+    assert filled == b"leonardo:\naccount: ACC\n\n\n  tail: testqos"
 
 
 # ---- the container run -------------------------------------------------------------------

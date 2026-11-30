@@ -9,11 +9,17 @@ SBATCHMAN_VERSION="${SBATCHMAN_VERSION:-2.0.4}"
 
 usage() {
     cat <<'EOF'
-Usage: ./install.sh [--role cluster|laptop] [--account NAME] [--skip-account-check]
-                    [--no-check] [--full-check] [--dry-run] [--offline] [-h|--help]
+Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
+                    [--skip-account-check] [--no-check] [--full-check] [--dry-run]
+                    [--offline] [-h|--help]
 
   --role ROLE      cluster (default): CRAB, SbatchMan and the configs file.
                    laptop: CRAB with the web dashboard and SbatchMan with its plots.
+  --cluster NAME   the cluster this install is for (cluster role): it picks site/NAME.env, the
+                   block NAME in configs/clusters.yaml and the SBATCHMAN_CLUSTER_NAME that
+                   env.sh exports. Letters, digits, '_', '.' and '-'. Without the flag: the
+                   SBATCHMAN_CLUSTER_NAME of your shell, then the one in site/local.env, then
+                   leonardo.
   --account NAME   Slurm account to charge; saved in site/local.env (cluster role). It is
                    resolved and checked first: with sacctmgr on PATH, a name that is not one of
                    your Slurm accounts stops the run before anything is installed.
@@ -35,6 +41,7 @@ EOF
 }
 
 ROLE=cluster
+CLUSTER_FLAG=""
 ACCOUNT_FLAG=""
 SKIP_ACCOUNT_CHECK=0
 NO_CHECK=0
@@ -47,6 +54,11 @@ while [[ $# -gt 0 ]]; do
         --role)
             [[ $# -ge 2 ]] || { usage >&2; exit 2; }
             ROLE="$2"
+            shift 2
+            ;;
+        --cluster)
+            [[ $# -ge 2 ]] || { usage >&2; exit 2; }
+            CLUSTER_FLAG="$2"
             shift 2
             ;;
         --account)
@@ -94,6 +106,21 @@ case "$ROLE" in
         exit 2
         ;;
 esac
+
+# A cluster name becomes a file name (site/NAME.env) and a YAML key: letters, digits, '_', '.', '-'.
+check_cluster_name() {
+    if [[ ! "$1" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+        echo "install.sh: the cluster name may only contain letters, digits, '_', '.' and '-'" >&2
+        exit 2
+    fi
+}
+
+if [[ -n "$CLUSTER_FLAG" ]]; then
+    check_cluster_name "$CLUSTER_FLAG"
+fi
+
+# The shell's own value, kept before site files can change the variable.
+SHELL_CLUSTER_NAME="${SBATCHMAN_CLUSTER_NAME:-}"
 
 if [[ -n "$ACCOUNT_FLAG" && ! "$ACCOUNT_FLAG" =~ ^[A-Za-z0-9_.-]+$ ]]; then
     echo "install.sh: the account may only contain letters, digits, '_', '.' and '-'" >&2
@@ -180,18 +207,57 @@ if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 
 fi
 
 # 1b. Cluster only: the Slurm account, resolved and checked now, so a wrong one stops the run
-# within a second and not after the slow steps. Order: --account, then site/local.env (and
-# site/*.env), then one question. The account is written to site/local.env only after the check.
+# within a second and not after the slow steps. Order: --account, then site/<cluster>.env and
+# site/local.env, then one question. The account is written to site/local.env only after the check.
 if [[ "$ROLE" == cluster ]]; then
     LOCAL_ENV="$ROOT/site/local.env"
     SLURM_ACCOUNT=""
     SLURM_PARTITION=""
     SLURM_QOS=""
-    SBATCHMAN_CLUSTER_NAME=""
+    # The cluster name: --cluster, then the shell's SBATCHMAN_CLUSTER_NAME, then the one in
+    # site/local.env (read in a subshell, so nothing else it sets leaks), then leonardo.
+    CLUSTER_NAME="$CLUSTER_FLAG"
+    if [[ -z "$CLUSTER_NAME" ]]; then
+        CLUSTER_NAME="$SHELL_CLUSTER_NAME"
+    fi
+    if [[ -z "$CLUSTER_NAME" && -f "$LOCAL_ENV" ]]; then
+        CLUSTER_NAME="$(
+            SBATCHMAN_CLUSTER_NAME=""
+            # shellcheck source=/dev/null
+            source "$LOCAL_ENV" >/dev/null
+            printf '%s' "$SBATCHMAN_CLUSTER_NAME"
+        )"
+    fi
+    if [[ -z "$CLUSTER_NAME" ]]; then
+        CLUSTER_NAME=leonardo
+    fi
+    check_cluster_name "$CLUSTER_NAME"
+    SITE_ENV="$ROOT/site/$CLUSTER_NAME.env"
+    if [[ ! -f "$SITE_ENV" ]]; then
+        echo "install.sh: site/$CLUSTER_NAME.env is missing. Create it with SLURM_PARTITION and SLURM_QOS for the cluster $CLUSTER_NAME (copy site/leonardo.env), or pass another --cluster." >&2
+        exit 1
+    fi
     # shellcheck source=/dev/null
-    [[ -f "$ROOT/site/leonardo.env" ]] && source "$ROOT/site/leonardo.env"
+    source "$SITE_ENV"
     # shellcheck source=/dev/null
     [[ -f "$LOCAL_ENV" ]] && source "$LOCAL_ENV"
+    # The name above wins over a SBATCHMAN_CLUSTER_NAME line in either site file.
+    SBATCHMAN_CLUSTER_NAME="$CLUSTER_NAME"
+    # The template must hold a block for this cluster: a top-level YAML key at the start of a
+    # line (`naxos:`). A commented skeleton (`# naxos:`) is not one. Checked now, before any
+    # question or slow step.
+    if [[ -f "$ROOT/configs/clusters.yaml" ]]; then
+        has_block=0
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if [[ "$line" == "$CLUSTER_NAME":* ]]; then
+                has_block=1
+            fi
+        done <"$ROOT/configs/clusters.yaml"
+        if [[ $has_block -eq 0 ]]; then
+            echo "install.sh: no block named $CLUSTER_NAME in configs/clusters.yaml. Add a block '$CLUSTER_NAME:' there, or pass another --cluster." >&2
+            exit 1
+        fi
+    fi
 
     # set_account NAME: create or replace the one SLURM_ACCOUNT line of site/local.env.
     set_account() {
@@ -312,7 +378,9 @@ else
     run "$VENV_BIN/pip" install "sbatchman[visualization]==$SBATCHMAN_VERSION"
 fi
 
-# 6. Cluster only: the configs file (the account was resolved and checked in step 1b).
+# 6. Cluster only: the configs file (the cluster and the account were resolved and checked in step 1b).
+# The four tokens are filled file-wide; the blocks of other clusters keep the same values and
+# SbatchMan never reads them (it loads the block named by SBATCHMAN_CLUSTER_NAME).
 if [[ "$ROLE" == cluster ]]; then
     TEMPLATE="$ROOT/configs/clusters.yaml"
     TARGET="$ROOT/.local/configs.yaml"
@@ -367,15 +435,12 @@ _umbrella_env_here="${BASH_SOURCE[0]:-$0}"
 UMBRELLA_ROOT="$(cd "$(dirname "$_umbrella_env_here")" && pwd -P)"
 unset _umbrella_env_here
 unset PYTHONPATH PYTHONHOME
+export CRAB_UMBRELLA_ROOT="$UMBRELLA_ROOT"
 . "$UMBRELLA_ROOT/CRAB/.venv/bin/activate"
 export CRAB_PATH_WRAPPERS="$UMBRELLA_ROOT/crab-wrappers"
 EOF
 if [[ "$ROLE" == cluster ]]; then
-    cluster_name="${SBATCHMAN_CLUSTER_NAME:-leonardo}"
-    if [[ ! "$cluster_name" =~ ^[A-Za-z0-9_.-]+$ ]]; then
-        echo "install.sh: SBATCHMAN_CLUSTER_NAME may only contain letters, digits, '_', '.' and '-'" >&2
-        exit 2
-    fi
+    cluster_name="$CLUSTER_NAME"
     env_role="export SBATCHMAN_CLUSTER_NAME=\"$cluster_name\""$'\n'
 else
     env_role='export CRAB_WEB_PORT="${CRAB_WEB_PORT:-8899}"'$'\n'

@@ -1021,14 +1021,14 @@ def test_the_presets_page_has_the_another_cluster_section_and_does_not_edit_the_
         "launch.md#register-blink",
     ):
         assert name in section, name
-    # What the section says the installer reads is what the installer reads. If the installer ever takes the
-    # cluster name as a variable, these fail and the section needs rewriting with it.
+    # What the section says the installer reads is what the installer reads.
     script = (ROOT / "install.sh").read_text()
     for line in (
         'TEMPLATE="$ROOT/configs/clusters.yaml"',
         'TARGET="$ROOT/.local/configs.yaml"',
-        '[[ -f "$ROOT/site/leonardo.env" ]] && source "$ROOT/site/leonardo.env"',
-        'cluster_name="${SBATCHMAN_CLUSTER_NAME:-leonardo}"',
+        'SITE_ENV="$ROOT/site/$CLUSTER_NAME.env"',
+        'CLUSTER_NAME=leonardo',
+        'no block named $CLUSTER_NAME in configs/clusters.yaml',
     ):
         assert line in script, line
     assert "is not read" in section

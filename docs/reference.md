@@ -5,12 +5,13 @@ Look up the options of `install.sh`, what `env.sh` sets, the files of the repo a
 ## `install.sh`
 
 ```bash
-./install.sh [--role cluster|laptop] [--account NAME] [--skip-account-check] [--no-check] [--full-check] [--dry-run] [--offline] [-h|--help]
+./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME] [--skip-account-check] [--no-check] [--full-check] [--dry-run] [--offline] [-h|--help]
 ```
 
 | Flag | Meaning |
 |---|---|
 | `--role ROLE` | `cluster` (default): CRAB, SbatchMan and the configs file. `laptop`: CRAB with the web dashboard and SbatchMan with its plots. |
+| `--cluster NAME` | The cluster this install is for (cluster role). It picks `site/NAME.env`, the block `NAME` in `configs/clusters.yaml` and the `SBATCHMAN_CLUSTER_NAME` that `env.sh` exports. Letters, digits, `_`, `.` and `-`. Without the flag the installer takes the `SBATCHMAN_CLUSTER_NAME` of your shell, then the one in `site/local.env`, then `leonardo`. |
 | `--account NAME` | Slurm account to charge, saved in `site/local.env` (cluster role). Letters, digits, `_`, `.` and `-`. The installer resolves and checks it first: with `sacctmgr` on `PATH`, a name that is not one of your Slurm accounts stops the run before anything is installed. |
 | `--skip-account-check` | Do not look the account up with `sacctmgr`. The name is still checked for allowed characters. |
 | `--no-check` | Skip the self-check at the end. The check prints one `OK` or `FAIL` line per item and submits no Slurm job. |
@@ -36,16 +37,17 @@ The environment variable `SBATCHMAN_VERSION` sets the SbatchMan version to insta
 | `PYTHONPATH`, `PYTHONHOME` | both | Unset. |
 | Virtual environment | both | `CRAB/.venv`, activated. |
 | `CRAB_PATH_WRAPPERS` | both | The `crab-wrappers/` folder of the umbrella. |
-| `SBATCHMAN_CLUSTER_NAME` | cluster | The value in the site files, `leonardo` when none sets it. |
+| `SBATCHMAN_CLUSTER_NAME` | cluster | The cluster name of the install (`--cluster`), `leonardo` when none is given. |
+| `CRAB_UMBRELLA_ROOT` | both | The absolute path of the umbrella folder. |
 | `CRAB_WEB_PORT` | laptop | `8899`, or the value already set in the shell. |
 
 It ends by printing the paths of `crab` and `sbatchman`.
 
-`install.sh` reads both site files at install time, `site/local.env` last, so a variable in `site/local.env` wins.
+`install.sh` reads `site/NAME.env` for the cluster name `NAME`, then `site/local.env`, so a variable in `site/local.env` wins. A missing `site/NAME.env` stops the install. The cluster name itself comes from `--cluster`, never from a line in a site file.
 
 | File | In git | Holds |
 |---|---|---|
-| `site/leonardo.env` | yes | `SLURM_ACCOUNT` (the placeholder `<YOUR_ACCOUNT>`), `SLURM_PARTITION` (`boost_usr_prod`), `SLURM_QOS` (`normal`), `SBATCHMAN_CLUSTER_NAME` (`leonardo`). |
+| `site/leonardo.env` | yes | `SLURM_ACCOUNT` (the placeholder `<YOUR_ACCOUNT>`), `SLURM_PARTITION` (`boost_usr_prod`), `SLURM_QOS` (`normal`), and a line `SBATCHMAN_CLUSTER_NAME` (`leonardo`) that the installer does not read. |
 | `site/local.env` | no | Your `SLURM_ACCOUNT`, and any variable of `site/leonardo.env` you set again. |
 
 ## Files

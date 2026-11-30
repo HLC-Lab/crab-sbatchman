@@ -19,6 +19,7 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 
 TOKEN_TEMPLATE = """\
+leonardo:
 account: <YOUR_ACCOUNT>
 partition: <SLURM_PARTITION>
 qos: <SLURM_QOS>
@@ -219,6 +220,7 @@ def run_install(
     env.pop("PYTHONPATH", None)
     env.pop("SLURM_ACCOUNT", None)
     env.pop("SBATCHMAN_VERSION", None)
+    env.pop("SBATCHMAN_CLUSTER_NAME", None)
     for name in ("PIP_NO_INDEX", "PIP_FIND_LINKS", "WHEELHOUSE"):
         env.pop(name, None)
     # A real sacctmgr on this machine must never answer for a test: only a stub from path_prefix.
@@ -1403,3 +1405,145 @@ def test_the_default_offline_wheel_folder_is_git_ignored():
         check=False,
     )
     assert result.returncode == 0
+
+
+# ---- the cluster name: --cluster, the shell variable, site/local.env, the default ----------------
+
+NAXOS_SITE_ENV = """\
+SLURM_ACCOUNT="<YOUR_ACCOUNT>"
+SLURM_PARTITION="naxospart"
+SLURM_QOS="naxosqos"
+"""
+
+
+def make_two_cluster_umbrella(tmp_path: Path) -> Path:
+    """The test umbrella with a `naxos:` block in the template and a site/naxos.env."""
+    root = make_umbrella(tmp_path)
+    _write(root / "configs" / "clusters.yaml", TOKEN_TEMPLATE + "naxos:\n  scheduler: slurm\n")
+    _write(root / "site" / "naxos.env", NAXOS_SITE_ENV)
+    return root
+
+
+def configs_of(root: Path) -> str:
+    return (root / ".local" / "configs.yaml").read_text()
+
+
+def cluster_line(root: Path) -> str:
+    text = (root / "env.sh").read_text()
+    return next(line for line in text.splitlines() if "SBATCHMAN_CLUSTER_NAME" in line)
+
+
+def test_the_default_cluster_is_leonardo(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    result = run_install(root, "--account", "TESTACCT", "--no-check")
+    assert result.returncode == 0, result.stderr
+    assert "testpart" in configs_of(root)
+    assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="leonardo"'
+
+
+def test_the_cluster_flag_picks_the_site_file_and_the_name(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    result = run_install(root, "--cluster", "naxos", "--account", "TESTACCT", "--no-check")
+    assert result.returncode == 0, result.stderr
+    filled = configs_of(root)
+    assert "naxospart" in filled
+    assert "naxosqos" in filled
+    assert "TESTACCT" in filled
+    assert "testpart" not in filled
+    assert "naxos:\n" in filled
+    assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="naxos"'
+
+
+def test_the_shell_variable_picks_the_cluster_and_the_flag_beats_it(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    env = {"SBATCHMAN_CLUSTER_NAME": "naxos"}
+    result = run_install(root, "--account", "TESTACCT", "--no-check", env_extra=env)
+    assert result.returncode == 0, result.stderr
+    assert "naxospart" in configs_of(root)
+    assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="naxos"'
+    flagged = run_install(
+        root, "--cluster", "leonardo", "--account", "TESTACCT", "--no-check", env_extra=env
+    )
+    assert flagged.returncode == 0, flagged.stderr
+    assert "testpart" in configs_of(root)
+    assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="leonardo"'
+
+
+def test_site_local_env_can_name_the_cluster(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    _write(root / "site" / "local.env", 'SBATCHMAN_CLUSTER_NAME="naxos"\n')
+    result = run_install(root, "--account", "TESTACCT", "--no-check")
+    assert result.returncode == 0, result.stderr
+    assert "naxospart" in configs_of(root)
+    assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="naxos"'
+    shell = run_install(
+        root,
+        "--account",
+        "TESTACCT",
+        "--no-check",
+        env_extra={"SBATCHMAN_CLUSTER_NAME": "leonardo"},
+    )
+    assert shell.returncode == 0, shell.stderr
+    assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="leonardo"'
+
+
+def test_a_cluster_without_a_block_stops_before_anything_is_written(tmp_path):
+    root = make_umbrella(tmp_path)
+    _write(root / "site" / "naxos.env", NAXOS_SITE_ENV)
+    before = listing(root)
+    result = run_install(root, "--cluster", "naxos", "--account", "TESTACCT")
+    assert result.returncode != 0
+    assert "no block named naxos in configs/clusters.yaml" in result.stderr
+    assert not (root / ".local" / "configs.yaml").exists()
+    assert listing(root) == before
+    assert not (tmp_path / "pip.log").exists()
+
+
+def test_a_commented_block_is_not_a_block(tmp_path):
+    root = make_umbrella(tmp_path)
+    _write(root / "configs" / "clusters.yaml", TOKEN_TEMPLATE + "# naxos:\n#   scheduler: slurm\n")
+    _write(root / "site" / "naxos.env", NAXOS_SITE_ENV)
+    result = run_install(root, "--cluster", "naxos", "--account", "TESTACCT")
+    assert result.returncode != 0
+    assert "no block named naxos in configs/clusters.yaml" in result.stderr
+
+
+def test_a_cluster_without_a_site_file_stops_and_names_the_file(tmp_path):
+    root = make_umbrella(tmp_path)
+    _write(root / "configs" / "clusters.yaml", TOKEN_TEMPLATE + "naxos:\n  scheduler: slurm\n")
+    result = run_install(root, "--cluster", "naxos", "--account", "TESTACCT")
+    assert result.returncode != 0
+    assert "site/naxos.env" in result.stderr
+    assert not (root / ".local" / "configs.yaml").exists()
+    assert not (root / "site" / "local.env").exists()
+
+
+def test_an_invalid_cluster_name_is_refused(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = run_install(root, "--cluster", "a/b", "--account", "TESTACCT")
+    assert result.returncode == 2
+    assert "letters, digits, '_', '.' and '-'" in result.stderr
+    from_env = run_install(
+        root, "--account", "TESTACCT", env_extra={"SBATCHMAN_CLUSTER_NAME": "a/b"}
+    )
+    assert from_env.returncode == 2
+    assert "letters, digits, '_', '.' and '-'" in from_env.stderr
+    assert not (root / ".local").exists()
+
+
+def test_a_second_run_for_another_cluster_changes_no_file(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    args = ("--cluster", "naxos", "--account", "TESTACCT", "--no-check")
+    first = run_install(root, *args)
+    assert first.returncode == 0, first.stderr
+    stamps = {
+        path: (path.stat().st_mtime_ns, path.read_bytes())
+        for path in (root / ".local" / "configs.yaml", root / "env.sh", root / "site" / "local.env")
+    }
+    before = hashes(root)
+    second = run_install(root, *args)
+    assert second.returncode == 0, second.stderr
+    assert "+ write" not in second.stdout
+    assert hashes(root) == before
+    for path, stamp in stamps.items():
+        assert (path.stat().st_mtime_ns, path.read_bytes()) == stamp

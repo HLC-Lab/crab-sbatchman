@@ -47,6 +47,7 @@ def source_env(
     env_sh: Path,
     cwd: Path,
     extra_env: dict | None = None,
+    probe: str = PROBE,
 ) -> subprocess.CompletedProcess:
     env = {
         "HOME": str(cwd),
@@ -57,7 +58,7 @@ def source_env(
     env.update(extra_env or {})
     args = ["env", "-i", *[f"{k}={v}" for k, v in env.items()]]
     return subprocess.run(
-        [*args, shell, "-c", f". {env_sh}; {PROBE}"],
+        [*args, shell, "-c", f". {env_sh}; {probe}"],
         cwd=cwd,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -95,12 +96,31 @@ def test_sourcing_in_a_bare_shell_activates_the_venv_and_cleans_python_vars(tmp_
     )
 
 
-def test_cluster_name_comes_from_the_site_env(tmp_path):
+def test_cluster_name_comes_from_site_local_env(tmp_path):
     root = make_env_umbrella(tmp_path)
-    site = root / "site" / "leonardo.env"
-    site.write_text(site.read_text() + 'SBATCHMAN_CLUSTER_NAME="othercluster"\n')
+    shutil.copy2(root / "site" / "leonardo.env", root / "site" / "othercluster.env")
+    _write(root / "site" / "local.env", 'SBATCHMAN_CLUSTER_NAME="othercluster"\n')
+    _write(
+        root / "configs" / "clusters.yaml",
+        (root / "configs" / "clusters.yaml").read_text() + "othercluster:\n  scheduler: slurm\n",
+    )
     install_cluster(root)
     assert 'export SBATCHMAN_CLUSTER_NAME="othercluster"' in (root / "env.sh").read_text()
+
+
+def test_env_sh_exports_the_umbrella_root_in_both_roles(tmp_path):
+    root = make_env_umbrella(tmp_path)
+    probe = 'echo "ROOT=[$CRAB_UMBRELLA_ROOT]"'
+    install_cluster(root)
+    assert "export CRAB_UMBRELLA_ROOT=" in (root / "env.sh").read_text()
+    cluster = source_env("bash", root / "env.sh", tmp_path, probe=probe)
+    assert cluster.returncode == 0, cluster.stderr
+    assert f"ROOT=[{root}]" in cluster.stdout.splitlines()
+    laptop = run_install(root, "--role", "laptop")
+    assert laptop.returncode == 0, laptop.stderr
+    result = source_env("bash", root / "env.sh", tmp_path, probe=probe)
+    assert result.returncode == 0, result.stderr
+    assert f"ROOT=[{root}]" in result.stdout.splitlines()
 
 
 def test_real_site_env_declares_the_cluster_name():

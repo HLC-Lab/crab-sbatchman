@@ -1,5 +1,5 @@
-# TEMPLATE of the SbatchMan configs file for Leonardo (CINECA), in the format HICREST's `configs.yaml`
-# files use. Do not edit the filled copy: `./install.sh` fills this file into
+# TEMPLATE of the SbatchMan configs file, one block per cluster (today `leonardo`, CINECA), in the
+# format HICREST's `configs.yaml` files use. Do not edit the filled copy: `./install.sh` fills this file into
 # `.local/configs.yaml`, and every jobs file under `benchmarks/` loads that copy through
 # `configs: ../../.local/configs.yaml`, so `sbatchman launch -f <jobs file>` needs no
 # `sbatchman configure`. Running `./install.sh` again refreshes the copy.
@@ -7,14 +7,18 @@
 # The installer replaces four tokens, written in angle brackets in the lines below, and refuses to
 # write the copy if any other token of that shape is left:
 #   YOUR_ACCOUNT     your Slurm account, from site/local.env (`./install.sh --account NAME` saves it)
-#   SLURM_PARTITION  the partition, from site/leonardo.env
-#   SLURM_QOS        the quality of service, from site/leonardo.env
+#   SLURM_PARTITION  the partition, from site/<cluster>.env (site/leonardo.env for `leonardo`)
+#   SLURM_QOS        the quality of service, from site/<cluster>.env
 #   CRAB_DIR         the absolute path of the umbrella's `CRAB` folder (it holds `wrappers/`, `.venv/`)
 # The knobs are in this file: `time`, `nodes`, `exclusive` and the per-config `modules` and `gpus`.
 # A partner adds only their own config block below (modules, gpus), here in the template, never in
 # the filled copy.
-# The cluster block name below (`leonardo`) must equal SBATCHMAN_CLUSTER_NAME, which `source env.sh`
-# (run from the umbrella root before launching) exports as `leonardo`.
+# One block per cluster. `./install.sh --cluster NAME` fills the four tokens file-wide, from
+# site/NAME.env and site/local.env, so the filled copy keeps the other clusters' blocks with the same
+# values. SbatchMan never reads them: it loads only the block named by SBATCHMAN_CLUSTER_NAME, which
+# `source env.sh` (run from the umbrella root before launching) exports as NAME. The installer stops
+# if the template has no block named NAME. A new cluster needs a block at the left margin (see the
+# commented `naxos:` skeleton at the bottom) and a site/NAME.env.
 #
 # Two parts: the allocation (account, partition, qos, time, nodes, modules, gpus) is plain SbatchMan,
 # and the "CRAB env block" is the env entries every job needs for `crab worker`. There are two
@@ -74,3 +78,27 @@ leonardo:
       modules:
         - "profile/chem-phys"
         - "quantum-espresso"
+
+# Skeleton for a second cluster: remove the leading "# " of every line, rename `naxos` and replace
+# every `# TODO`. Keep the tokens: the installer fills them from site/naxos.env and site/local.env.
+# naxos:
+#   scheduler: slurm
+#
+#   default_conf:
+#     account: "<YOUR_ACCOUNT>"
+#     partition: "<SLURM_PARTITION>"
+#     qos: "<SLURM_QOS>"
+#     time: "00:30:00"            # TODO the time limit of the partition
+#     tasks_per_node: 4           # TODO ranks per node
+#     env:
+#       - "PATH=<CRAB_DIR>/.venv/bin:$PATH"
+#       - "CRAB_ROOT=<CRAB_DIR>"
+#       - "CRAB_SYSTEM=naxos"
+#       - "CRAB_PATH_WRAPPERS=<CRAB_DIR>/wrappers"
+#       # TODO the network settings of this cluster
+#
+#   configs:
+#     - name: "crab_run_{nodes}"
+#       nodes: "{nodes}"
+#       modules:
+#         - "TODO"                # TODO the compiler and MPI modules of this cluster
