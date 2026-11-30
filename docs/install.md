@@ -45,7 +45,7 @@ sacctmgr show assoc user=$USER format=account
 
 On a cluster other than Leonardo, run the first three lines of the block (`git clone`, `cd`, `module load python`), skip `./install.sh --account` and `source env.sh`, and follow [Another cluster](presets.md#another-cluster) instead: it sets your cluster's name, partition and QOS before `./install.sh` runs.
 
-The installer checks the account first, with `sacctmgr` when it is on `PATH`. Add `--skip-account-check` if the lookup is wrong for your site. The installer saves the account, so later runs need no `--account`. The installer rewrites `env.sh` each time it runs, so run `source env.sh` again in every shell after every `./install.sh`, in shells that were already open too, and in every new shell. Add `--dry-run` to print the commands without running them.
+The installer checks the account first, with `sacctmgr` when it is on `PATH`. Add `--skip-account-check` if the lookup is wrong for your site. The installer saves the account, so later runs need no `--account`. The installer rewrites `env.sh` each time it runs, so run `source env.sh` again after every `./install.sh`, in every shell, open or new. Add `--dry-run` to print the commands without running them.
 
 The install ends with a self-check that submits no job. A pass prints `install.sh: all checks passed`. If a check fails, see [Troubleshooting](troubleshooting.md).
 

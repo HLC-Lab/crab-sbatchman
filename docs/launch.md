@@ -33,7 +33,7 @@ The wizard clones and builds Blink and prints the build log. Then run `crab list
 
 ## Register and launch Quantum ESPRESSO
 
-Quantum ESPRESSO (QE) lives in `benchmarks/qe`. It has three jobs files: `qe-alone.yaml` runs `pw.x` on 2 nodes, `cp-alone.yaml` runs `cp.x` on 1 node. Register it once on each cluster, like Blink, but with other answers. The wizard here finds QE through the cluster's module system and builds nothing.
+Quantum ESPRESSO (QE) lives in `benchmarks/qe`. Start with two of its jobs files: `qe-alone.yaml` runs `pw.x` on 2 nodes, `cp-alone.yaml` runs `cp.x` on 1 node. Register it once on each cluster, like Blink, but with other answers. The wizard here finds QE through the cluster's module system and builds nothing.
 
 1. Download the pseudopotential once, on the login node. It is not in git, and compute nodes have no internet.
 
