@@ -1607,3 +1607,94 @@ def test_a_dry_run_with_the_cluster_flag_writes_no_file(tmp_path):
     assert result.returncode == 0, result.stderr
     assert listing(root) == before
     assert not (root / "site" / "local.env").exists()
+
+
+# ---- which cluster and why, and the flags that would be ignored ------------------------------------
+
+
+def cluster_say(result: subprocess.CompletedProcess) -> str:
+    return next(
+        (line for line in result.stdout.splitlines() if line.startswith("install.sh: cluster ")),
+        "",
+    )
+
+
+def test_the_cluster_line_names_the_source_in_each_of_the_four_cases(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    args = ("--account", "TESTACCT", "--no-check")
+    default = run_install(root, *args)
+    assert cluster_say(default) == "install.sh: cluster leonardo (from default)"
+    flag = run_install(root, "--cluster", "naxos", *args)
+    assert cluster_say(flag) == "install.sh: cluster naxos (from --cluster)"
+    # The flag saved naxos in site/local.env, so the next run without a flag reads it from there.
+    local = run_install(root, *args)
+    assert cluster_say(local) == "install.sh: cluster naxos (from site/local.env)"
+    shell = run_install(root, *args, env_extra={"SBATCHMAN_CLUSTER_NAME": "naxos"})
+    assert cluster_say(shell) == "install.sh: cluster naxos (from your shell)"
+
+
+def test_a_shell_name_that_differs_from_site_local_env_warns_and_wins(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    _write(root / "site" / "local.env", 'SBATCHMAN_CLUSTER_NAME="naxos"\n')
+    result = run_install(
+        root,
+        "--account",
+        "TESTACCT",
+        "--no-check",
+        env_extra={"SBATCHMAN_CLUSTER_NAME": "leonardo"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert cluster_say(result) == "install.sh: cluster leonardo (from your shell)"
+    assert (
+        "install.sh: warning: your shell says SBATCHMAN_CLUSTER_NAME=leonardo but site/local.env "
+        "says naxos; using leonardo. Run 'source env.sh' or pass --cluster." in result.stderr
+    )
+    assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="leonardo"'
+
+
+def test_no_warning_when_the_shell_and_site_local_env_agree_or_one_is_missing(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    args = ("--account", "TESTACCT", "--no-check")
+    shell_only = run_install(root, *args, env_extra={"SBATCHMAN_CLUSTER_NAME": "naxos"})
+    assert shell_only.returncode == 0, shell_only.stderr
+    assert "warning" not in shell_only.stderr
+    _write(root / "site" / "local.env", 'SBATCHMAN_CLUSTER_NAME="naxos"\n')
+    agree = run_install(root, *args, env_extra={"SBATCHMAN_CLUSTER_NAME": "naxos"})
+    assert agree.returncode == 0, agree.stderr
+    assert "warning" not in agree.stderr
+    flagged = run_install(
+        root, "--cluster", "leonardo", *args, env_extra={"SBATCHMAN_CLUSTER_NAME": "naxos"}
+    )
+    assert flagged.returncode == 0, flagged.stderr
+    assert "warning" not in flagged.stderr
+
+
+def test_an_empty_cluster_flag_is_refused(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    before = listing(root)
+    result = run_install(root, "--cluster", "", "--account", "TESTACCT", "--no-check")
+    assert result.returncode == 2
+    assert "the cluster name may only contain letters, digits" in result.stderr
+    assert listing(root) == before
+
+
+def test_the_cluster_flag_with_the_laptop_role_is_refused(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    before = listing(root)
+    result = run_install(root, "--role", "laptop", "--cluster", "naxos")
+    assert result.returncode == 2
+    assert "install.sh: --cluster is for the cluster role" in result.stderr
+    assert listing(root) == before
+
+
+def test_a_site_file_that_sets_cluster_name_does_not_change_the_cluster(tmp_path):
+    root = make_two_cluster_umbrella(tmp_path)
+    _write(
+        root / "site" / "naxos.env",
+        NAXOS_SITE_ENV + 'CLUSTER_NAME="leonardo"\nSBATCHMAN_CLUSTER_NAME="leonardo"\n',
+    )
+    result = run_install(root, "--cluster", "naxos", "--account", "TESTACCT", "--no-check")
+    assert result.returncode == 0, result.stderr
+    assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="naxos"'
+    assert "naxospart" in configs_of(root)
+    assert 'SBATCHMAN_CLUSTER_NAME="naxos"' in (root / "site" / "local.env").read_text()

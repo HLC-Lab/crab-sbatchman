@@ -1026,9 +1026,9 @@ def test_the_presets_page_has_the_another_cluster_section_and_does_not_edit_the_
     for line in (
         'TEMPLATE="$ROOT/configs/clusters.yaml"',
         'TARGET="$ROOT/.local/configs.yaml"',
-        'SITE_ENV="$ROOT/site/$CLUSTER_NAME.env"',
-        'CLUSTER_NAME=leonardo',
-        'no block named $CLUSTER_NAME in configs/clusters.yaml',
+        'SITE_ENV="$ROOT/site/$_INSTALL_CLUSTER.env"',
+        '_INSTALL_CLUSTER=leonardo',
+        'no block named $_INSTALL_CLUSTER in configs/clusters.yaml',
     ):
         assert line in script, line
     for phrase in ("./install.sh --cluster <cluster>", "site/<cluster>.env", "no block named", ".local/configs.leonardo.yaml", "mv .local/configs.leonardo.yaml .local/archive/"):

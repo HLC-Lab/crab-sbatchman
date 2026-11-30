@@ -47,8 +47,8 @@ It ends by printing the paths of `crab` and `sbatchman`.
 
 | File | In git | Holds |
 |---|---|---|
-| `site/leonardo.env` | yes | `SLURM_ACCOUNT` (the placeholder `<YOUR_ACCOUNT>`), `SLURM_PARTITION` (`boost_usr_prod`), `SLURM_QOS` (`normal`), and a line `SBATCHMAN_CLUSTER_NAME` (`leonardo`) that the installer does not read. |
-| `site/local.env` | no | Your `SLURM_ACCOUNT`, and any variable of `site/leonardo.env` you set again. |
+| `site/leonardo.env` | yes | `SLURM_ACCOUNT` (the placeholder `<YOUR_ACCOUNT>`), `SLURM_PARTITION` (`boost_usr_prod`), `SLURM_QOS` (`normal`). It holds no cluster name. |
+| `site/local.env` | no | Your `SLURM_ACCOUNT`, the `SBATCHMAN_CLUSTER_NAME` the installer saves when you pass `--cluster`, and any variable of `site/leonardo.env` you set again. |
 
 ## Files
 

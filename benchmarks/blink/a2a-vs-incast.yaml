@@ -3,9 +3,9 @@
 # Setup: `./install.sh` already ran `sbatchman init` in this folder and filled the configs
 # file `.local/configs.yaml` (account, partition, QOS and the CRAB path). Before
 # launching, run `source env.sh` from the umbrella root: it activates the environment and
-# exports SBATCHMAN_CLUSTER_NAME=leonardo, which must equal the cluster block name
-# (`leonardo`) of the configs file. Then, from this folder, check what SbatchMan would submit
-# and launch:
+# exports SBATCHMAN_CLUSTER_NAME, the cluster this clone was installed for (leonardo by default).
+# It must equal the cluster block name of the configs file. Then, from this folder, check
+# what SbatchMan would submit and launch:
 #   sbatchman launch -f a2a-vs-incast.yaml --dry-run
 #   sbatchman launch -f a2a-vs-incast.yaml
 # `configs.yaml` defines one SbatchMan config per node count, named crab_run_<nodes>; its

@@ -187,13 +187,14 @@ def test_zsh_sources_it_like_bash(tmp_path):
         assert '"${BASH_SOURCE[0]:-$0}"' in text
         assert "readlink -f" not in text
         return
-    result = source_env(zsh, env_sh, tmp_path)
+    result = source_env(zsh, env_sh, tmp_path, probe=PROBE + '; echo "ROOT=[$CRAB_UMBRELLA_ROOT]"')
     assert result.returncode == 0, result.stderr
     venv_bin = root / "CRAB" / ".venv" / "bin"
     lines = result.stdout.splitlines()
     assert f"crab:      {venv_bin}/crab" in lines
     assert f"sbatchman: {venv_bin}/sbatchman" in lines
     assert f"PP=[unset] PH=[unset] NAME=[leonardo] WR=[{root}/crab-wrappers] PORT=[unset]" in lines
+    assert f"ROOT=[{root}]" in lines
 
 
 def test_dry_run_lists_the_env_write_and_creates_no_file(tmp_path):

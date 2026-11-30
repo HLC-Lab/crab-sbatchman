@@ -43,6 +43,7 @@ EOF
 
 ROLE=cluster
 CLUSTER_FLAG=""
+CLUSTER_GIVEN=0
 ACCOUNT_FLAG=""
 SKIP_ACCOUNT_CHECK=0
 NO_CHECK=0
@@ -60,6 +61,7 @@ while [[ $# -gt 0 ]]; do
         --cluster)
             [[ $# -ge 2 ]] || { usage >&2; exit 2; }
             CLUSTER_FLAG="$2"
+            CLUSTER_GIVEN=1
             shift 2
             ;;
         --account)
@@ -116,7 +118,12 @@ check_cluster_name() {
     fi
 }
 
-if [[ -n "$CLUSTER_FLAG" ]]; then
+# --cluster is never ignored: not for the laptop role, and not when its value is empty.
+if [[ $CLUSTER_GIVEN -eq 1 ]]; then
+    if [[ "$ROLE" != cluster ]]; then
+        echo "install.sh: --cluster is for the cluster role" >&2
+        exit 2
+    fi
     check_cluster_name "$CLUSTER_FLAG"
 fi
 
@@ -216,26 +223,38 @@ if [[ "$ROLE" == cluster ]]; then
     SLURM_PARTITION=""
     SLURM_QOS=""
     # The cluster name: --cluster, then the shell's SBATCHMAN_CLUSTER_NAME, then the one in
-    # site/local.env (read in a subshell, so nothing else it sets leaks), then leonardo.
-    CLUSTER_NAME="$CLUSTER_FLAG"
-    if [[ -z "$CLUSTER_NAME" ]]; then
-        CLUSTER_NAME="$SHELL_CLUSTER_NAME"
-    fi
-    if [[ -z "$CLUSTER_NAME" && -f "$LOCAL_ENV" ]]; then
-        CLUSTER_NAME="$(
+    # site/local.env (read in a subshell, so nothing else it sets leaks), then leonardo. The
+    # variables are named so that a site file does not set them by chance.
+    _INSTALL_LOCAL_CLUSTER=""
+    if [[ -f "$LOCAL_ENV" ]]; then
+        _INSTALL_LOCAL_CLUSTER="$(
             SBATCHMAN_CLUSTER_NAME=""
             # shellcheck source=/dev/null
             source "$LOCAL_ENV" >/dev/null
             printf '%s' "$SBATCHMAN_CLUSTER_NAME"
         )"
     fi
-    if [[ -z "$CLUSTER_NAME" ]]; then
-        CLUSTER_NAME=leonardo
+    if [[ $CLUSTER_GIVEN -eq 1 ]]; then
+        _INSTALL_CLUSTER="$CLUSTER_FLAG"
+        _INSTALL_CLUSTER_FROM="--cluster"
+    elif [[ -n "$SHELL_CLUSTER_NAME" ]]; then
+        _INSTALL_CLUSTER="$SHELL_CLUSTER_NAME"
+        _INSTALL_CLUSTER_FROM="your shell"
+        if [[ -n "$_INSTALL_LOCAL_CLUSTER" && "$_INSTALL_LOCAL_CLUSTER" != "$SHELL_CLUSTER_NAME" ]]; then
+            echo "install.sh: warning: your shell says SBATCHMAN_CLUSTER_NAME=$SHELL_CLUSTER_NAME but site/local.env says $_INSTALL_LOCAL_CLUSTER; using $SHELL_CLUSTER_NAME. Run 'source env.sh' or pass --cluster." >&2
+        fi
+    elif [[ -n "$_INSTALL_LOCAL_CLUSTER" ]]; then
+        _INSTALL_CLUSTER="$_INSTALL_LOCAL_CLUSTER"
+        _INSTALL_CLUSTER_FROM="site/local.env"
+    else
+        _INSTALL_CLUSTER=leonardo
+        _INSTALL_CLUSTER_FROM="default"
     fi
-    check_cluster_name "$CLUSTER_NAME"
-    SITE_ENV="$ROOT/site/$CLUSTER_NAME.env"
+    check_cluster_name "$_INSTALL_CLUSTER"
+    echo "install.sh: cluster $_INSTALL_CLUSTER (from $_INSTALL_CLUSTER_FROM)"
+    SITE_ENV="$ROOT/site/$_INSTALL_CLUSTER.env"
     if [[ ! -f "$SITE_ENV" ]]; then
-        echo "install.sh: site/$CLUSTER_NAME.env is missing. Create it with SLURM_PARTITION and SLURM_QOS for the cluster $CLUSTER_NAME (copy site/leonardo.env), or pass another --cluster." >&2
+        echo "install.sh: site/$_INSTALL_CLUSTER.env is missing. Create it with SLURM_PARTITION and SLURM_QOS for the cluster $_INSTALL_CLUSTER (copy site/leonardo.env), or pass another --cluster." >&2
         exit 1
     fi
     # shellcheck source=/dev/null
@@ -243,19 +262,19 @@ if [[ "$ROLE" == cluster ]]; then
     # shellcheck source=/dev/null
     [[ -f "$LOCAL_ENV" ]] && source "$LOCAL_ENV"
     # The name above wins over a SBATCHMAN_CLUSTER_NAME line in either site file.
-    SBATCHMAN_CLUSTER_NAME="$CLUSTER_NAME"
+    SBATCHMAN_CLUSTER_NAME="$_INSTALL_CLUSTER"
     # The template must hold a block for this cluster: a top-level YAML key at the start of a
     # line (`naxos:`). A commented skeleton (`# naxos:`) is not one. Checked now, before any
     # question or slow step.
     if [[ -f "$ROOT/configs/clusters.yaml" ]]; then
         has_block=0
         while IFS= read -r line || [[ -n "$line" ]]; do
-            if [[ "$line" == "$CLUSTER_NAME":* ]]; then
+            if [[ "$line" == "$_INSTALL_CLUSTER":* ]]; then
                 has_block=1
             fi
         done <"$ROOT/configs/clusters.yaml"
         if [[ $has_block -eq 0 ]]; then
-            echo "install.sh: no block named $CLUSTER_NAME in configs/clusters.yaml. Add a block '$CLUSTER_NAME:' there, or pass another --cluster." >&2
+            echo "install.sh: no block named $_INSTALL_CLUSTER in configs/clusters.yaml. Add a block '$_INSTALL_CLUSTER:' there, or pass another --cluster." >&2
             exit 1
         fi
     fi
@@ -338,8 +357,8 @@ if [[ "$ROLE" == cluster ]]; then
         set_local_var SLURM_ACCOUNT "$SLURM_ACCOUNT"
     fi
     # Only an explicit --cluster is remembered, and only now that every check has passed.
-    if [[ -n "$CLUSTER_FLAG" ]]; then
-        set_local_var SBATCHMAN_CLUSTER_NAME "$CLUSTER_NAME"
+    if [[ $CLUSTER_GIVEN -eq 1 ]]; then
+        set_local_var SBATCHMAN_CLUSTER_NAME "$_INSTALL_CLUSTER"
     fi
 fi
 
@@ -445,7 +464,7 @@ export CRAB_UMBRELLA_ROOT="$UMBRELLA_ROOT"
 export CRAB_PATH_WRAPPERS="$UMBRELLA_ROOT/crab-wrappers"
 EOF
 if [[ "$ROLE" == cluster ]]; then
-    cluster_name="$CLUSTER_NAME"
+    cluster_name="$_INSTALL_CLUSTER"
     env_role="export SBATCHMAN_CLUSTER_NAME=\"$cluster_name\""$'\n'
 else
     env_role='export CRAB_WEB_PORT="${CRAB_WEB_PORT:-8899}"'$'\n'
