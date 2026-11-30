@@ -41,9 +41,6 @@ CORE_SH = """\
 echo "PIP_NO_INDEX=$PIP_NO_INDEX PIP_FIND_LINKS=$PIP_FIND_LINKS" >> "@LOG@/make-env.log"
 mkdir -p .venv/bin
 cp stub/python stub/pip stub/crab .venv/bin/
-if [ -n "$STUB_PIP_SHOW_VERSION" ] || [ -f "@LOG@/pip-installed" ]; then
-  cp stub/sbatchman .venv/bin/
-fi
 """
 
 # The venv's python is the interpreter running the tests (it has PyYAML), unless STUB_PYTHON_FAIL
@@ -71,31 +68,44 @@ jobs:
     command: crab worker --workdir "$SBATCHMAN_JOB_DIR"
 """
 
-# pip show answers with $STUB_PIP_SHOW_VERSION when set, else with the version the last
-# "pip install sbatchman==X" left behind, else fails like pip does for a missing package.
+# `pip install -e <umbrella>/sbatchman[extras]` leaves the folder behind as the editable location and
+# puts the stub sbatchman into the venv. pip show then answers with that location, like pip does, unless
+# $STUB_PIP_SHOW_LOCATION is set (a path, or "none" for an install without an editable line) or
+# $STUB_PIP_SHOW_FAIL is set (pip show fails like it does for a missing package).
 STUB_PIP = """\
 #!/bin/sh
 echo "$@" >> "@LOG@/pip.log"
 echo "PIP_NO_INDEX=$PIP_NO_INDEX PIP_FIND_LINKS=$PIP_FIND_LINKS" >> "@LOG@/pip-env.log"
 if [ "$1" = show ]; then
-  if [ -n "$STUB_PIP_SHOW_VERSION" ]; then
-    version="$STUB_PIP_SHOW_VERSION"
+  if [ -n "$STUB_PIP_SHOW_FAIL" ]; then
+    echo "WARNING: Package(s) not found: $2" >&2
+    exit 1
+  fi
+  if [ -n "$STUB_PIP_SHOW_LOCATION" ]; then
+    location="$STUB_PIP_SHOW_LOCATION"
   elif [ -f "@LOG@/pip-installed" ]; then
-    version="$(cat "@LOG@/pip-installed")"
+    location="$(cat "@LOG@/pip-installed")"
   else
     echo "WARNING: Package(s) not found: $2" >&2
     exit 1
   fi
-  printf 'Name: sbatchman\nVersion: %s\n' "$version"
+  printf 'Name: sbatchman\nVersion: 2.0.4\n'
+  if [ "$location" != none ]; then
+    printf 'Editable project location: %s\n' "$location"
+  fi
   exit 0
 fi
+previous=""
 for a in "$@"; do
-  case "$a" in
-    sbatchman*)
-      echo "${a##*==}" > "@LOG@/pip-installed"
-      cp "$(dirname "$0")/../../stub/sbatchman" "$(dirname "$0")/sbatchman"
-      ;;
-  esac
+  if [ "$previous" = "-e" ]; then
+    case "$a" in
+      */sbatchman | */sbatchman\\[*)
+        echo "${a%%\\[*}" > "@LOG@/pip-installed"
+        cp "$(dirname "$0")/../../stub/sbatchman" "$(dirname "$0")/sbatchman"
+        ;;
+    esac
+  fi
+  previous="$a"
 done
 exit 0
 """
@@ -206,6 +216,7 @@ def make_umbrella(tmp_path: Path) -> Path:
     )
     _write(root / "CRAB" / "stub" / "crab", STUB_CRAB.replace("@LOG@", log), executable=True)
     _write(root / "crab-wrappers" / "README.md", "wrappers\n")
+    _write(root / "sbatchman" / "pyproject.toml", '[project]\nname = "sbatchman"\nversion = "2.0.4"\n')
     _write(root / "benchmarks" / "blink" / "smoke.yaml", JOBS_FILE)
     _write(root / "benchmarks" / "qe" / "qe-alone.yaml", JOBS_FILE)
     _write(root / "site" / "leonardo.env", SITE_ENV)
@@ -219,7 +230,6 @@ def run_install(
     env = dict(os.environ)
     env.pop("PYTHONPATH", None)
     env.pop("SLURM_ACCOUNT", None)
-    env.pop("SBATCHMAN_VERSION", None)
     env.pop("SBATCHMAN_CLUSTER_NAME", None)
     for name in ("PIP_NO_INDEX", "PIP_FIND_LINKS", "WHEELHOUSE"):
         env.pop(name, None)
@@ -290,7 +300,7 @@ def test_full_run_installs_everything(tmp_path):
     link = root / "CRAB" / "wrappers"
     assert link.is_symlink()
     assert os.readlink(link) == "../crab-wrappers"
-    assert "sbatchman==2.0.4" in (tmp_path / "pip.log").read_text()
+    assert f"install -e {root}/sbatchman\n" in (tmp_path / "pip.log").read_text()
     configs = (root / ".local" / "configs.yaml").read_text()
     assert "TESTACCT" in configs
     assert "testpart" in configs
@@ -331,7 +341,7 @@ def test_laptop_role_installs_web_extra_and_no_configs(tmp_path):
     assert result.returncode == 0, result.stderr
     pip_log = (tmp_path / "pip.log").read_text()
     assert "[web]" in pip_log
-    assert "sbatchman[visualization]==2.0.4" in pip_log
+    assert f"install -e {root}/sbatchman[visualization,ssh]\n" in pip_log
     assert not (root / ".local" / "configs.yaml").exists()
     assert not (root / "site" / "local.env").exists()
     assert (root / "benchmarks" / "blink" / "SbatchMan").is_dir()
@@ -390,15 +400,16 @@ def test_local_env_is_used_and_account_flag_replaces_one_line(tmp_path):
     assert "account: X\n" in (root / ".local" / "configs.yaml").read_text()
 
 
-def test_sbatchman_version_comes_from_the_environment(tmp_path):
+def test_sbatchman_version_in_the_environment_has_no_effect(tmp_path):
     root = make_umbrella(tmp_path)
     result = run_install(
         root, "--account", "TESTACCT", env_extra={"SBATCHMAN_VERSION": "9.9.9"}
     )
     assert result.returncode == 0, result.stderr
     pip_log = (tmp_path / "pip.log").read_text()
-    assert "sbatchman==9.9.9" in pip_log
-    assert "2.0.4" not in pip_log
+    assert "9.9.9" not in pip_log
+    assert "==" not in pip_log
+    assert install_lines(tmp_path) == [f"install -e {root}/sbatchman"]
 
 
 def test_unknown_flag_prints_usage_and_exits_2(tmp_path):
@@ -447,7 +458,7 @@ def test_check_cluster_run_prints_ok_for_every_check(tmp_path):
     lines = check_lines(result)
     assert all(ln.startswith("OK ") for ln in lines), lines
     line_with(lines, "python 3.11")
-    line_with(lines, "sbatchman 2.0.4")
+    line_with(lines, "sbatchman is installed from the sbatchman/ folder")
     line_with(lines, "crab", "CRAB/.venv/bin")
     line_with(lines, "sbatchman", "resolves", "CRAB/.venv/bin")
     line_with(lines, "wrappers")
@@ -782,15 +793,36 @@ def test_check_old_venv_python_fails_loudly_and_the_other_checks_still_run(tmp_p
     line_with(lines, "launch --dry-run")
 
 
-def test_check_wrong_sbatchman_version_fails_with_both_versions(tmp_path):
+def test_check_sbatchman_installed_from_another_folder_fails_and_names_the_line(tmp_path):
     root = make_umbrella(tmp_path)
     result = run_install(
-        root, "--account", "TESTACCT", env_extra={"STUB_PIP_SHOW_VERSION": "1.0.0"}
+        root, "--account", "TESTACCT", env_extra={"STUB_PIP_SHOW_LOCATION": "/somewhere/else"}
     )
     assert result.returncode == 1
     failed = [ln for ln in check_lines(result) if ln.startswith("FAIL ")]
     assert len(failed) == 1, failed
-    assert "sbatchman" in failed[0] and "1.0.0" in failed[0] and "2.0.4" in failed[0]
+    assert "sbatchman" in failed[0]
+    assert "Editable project location: /somewhere/else" in failed[0]
+    assert f"{root}/sbatchman" in failed[0]
+
+
+def test_check_sbatchman_without_an_editable_location_fails_and_says_so(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = run_install(root, "--account", "TESTACCT", env_extra={"STUB_PIP_SHOW_LOCATION": "none"})
+    assert result.returncode == 1
+    failed = [ln for ln in check_lines(result) if ln.startswith("FAIL ")]
+    assert len(failed) == 1, failed
+    assert "sbatchman" in failed[0] and "no 'Editable project location:' line" in failed[0]
+    assert f"{root}/sbatchman" in failed[0]
+
+
+def test_check_sbatchman_missing_from_pip_fails_with_pips_words(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = run_install(root, "--account", "TESTACCT", env_extra={"STUB_PIP_SHOW_FAIL": "1"})
+    assert result.returncode == 1
+    failed = [ln for ln in check_lines(result) if ln.startswith("FAIL ")]
+    assert len(failed) == 1, failed
+    assert "pip show sbatchman failed" in failed[0] and "not found" in failed[0]
 
 
 def test_no_check_skips_the_whole_block(tmp_path):
@@ -820,7 +852,7 @@ def test_dry_run_lists_the_checks_and_runs_none(tmp_path):
     would = [ln for ln in result.stdout.splitlines() if ln.startswith("would check: ")]
     assert len(would) == 8, would
     line_with(would, "python 3.11")
-    line_with(would, "sbatchman 2.0.4")
+    line_with(would, "sbatchman is installed from the sbatchman/ folder")
     line_with(would, "wrappers")
     line_with(would, "jobs file", "benchmarks/blink/smoke.yaml")
     line_with(would, "benchmarks/qe/qe-alone.yaml")
@@ -865,7 +897,7 @@ def test_laptop_role_runs_only_the_checks_that_apply(tmp_path):
     lines = check_lines(result)
     assert all(ln.startswith("OK ") for ln in lines), lines
     line_with(lines, "python 3.11")
-    line_with(lines, "sbatchman 2.0.4")
+    line_with(lines, "sbatchman is installed from the sbatchman/ folder")
     line_with(lines, "wrappers")
     line_with(lines, "benchmarks/blink/smoke.yaml", "crab validate")
     line_with(lines, "benchmarks/qe/qe-alone.yaml", "crab validate")
@@ -1005,78 +1037,93 @@ def env_log(tmp_path: Path, name: str) -> list[str]:
     return log.read_text().splitlines() if log.exists() else []
 
 
-def test_pip_is_skipped_when_the_pinned_sbatchman_is_installed(tmp_path):
-    root = make_umbrella(tmp_path)
-    result = run_install(
-        root, "--account", "TESTACCT", env_extra={"STUB_PIP_SHOW_VERSION": "2.0.4"}
-    )
-    assert result.returncode == 0, result.stderr
-    assert install_lines(tmp_path) == []
-    assert "sbatchman 2.0.4 is already installed, skipping pip" in result.stdout
-    assert "pip install" not in result.stdout
-
-
-def test_a_second_run_skips_pip_install_for_sbatchman(tmp_path):
-    root = make_umbrella(tmp_path)
-    first = run_install(root, "--account", "TESTACCT")
-    assert first.returncode == 0, first.stderr
-    assert "skipping pip" not in first.stdout
-    assert install_lines(tmp_path) == ["install sbatchman==2.0.4"]
-    second = run_install(root, "--account", "TESTACCT")
-    assert second.returncode == 0, second.stderr
-    assert "sbatchman 2.0.4 is already installed, skipping pip" in second.stdout
-    assert install_lines(tmp_path) == ["install sbatchman==2.0.4"]
-
-
-def test_another_installed_version_still_runs_pip_install(tmp_path):
-    root = make_umbrella(tmp_path)
-    result = run_install(
-        root,
-        "--account",
-        "TESTACCT",
-        "--no-check",
-        env_extra={"STUB_PIP_SHOW_VERSION": "1.0.0"},
-    )
-    assert result.returncode == 0, result.stderr
-    assert install_lines(tmp_path) == ["install sbatchman==2.0.4"]
-    assert "skipping pip" not in result.stdout
-    assert "pip install sbatchman==2.0.4" in result.stdout
-
-
-def test_a_missing_sbatchman_runs_pip_install(tmp_path):
+def test_cluster_role_installs_sbatchman_editable_from_the_submodule_without_extras(tmp_path):
     root = make_umbrella(tmp_path)
     result = run_install(root, "--account", "TESTACCT", "--no-check")
     assert result.returncode == 0, result.stderr
-    assert pip_lines(tmp_path)[:2] == ["show sbatchman", "install sbatchman==2.0.4"]
-    assert "skipping pip" not in result.stdout
+    assert install_lines(tmp_path) == [f"install -e {root}/sbatchman"]
+    shown = [ln for ln in result.stdout.splitlines() if ln.startswith("+ ") and "pip install" in ln]
+    assert [ln.split("pip install ", 1)[1] for ln in shown] == [f"-e {root}/sbatchman"]
 
 
-def test_dry_run_does_not_ask_pip_anything(tmp_path):
+def test_laptop_role_installs_the_visualization_and_ssh_extras_from_the_submodule(tmp_path):
     root = make_umbrella(tmp_path)
-    result = run_install(
+    result = run_install(root, "--role", "laptop", "--no-check")
+    assert result.returncode == 0, result.stderr
+    assert install_lines(tmp_path) == [
+        f"install -e {root}/CRAB[web]",
+        f"install -e {root}/sbatchman[visualization,ssh]",
+    ]
+
+
+@pytest.mark.parametrize("role", ["cluster", "laptop"])
+def test_pip_install_of_sbatchman_runs_every_time_even_when_it_is_already_there(tmp_path, role):
+    root = make_umbrella(tmp_path)
+    first = run_install(root, "--role", role, "--account", "TESTACCT", "--no-check")
+    assert first.returncode == 0, first.stderr
+    once = len(install_lines(tmp_path))
+    second = run_install(
+        root,
+        "--role",
+        role,
+        "--account",
+        "TESTACCT",
+        "--no-check",
+        env_extra={"STUB_PIP_SHOW_LOCATION": f"{root}/sbatchman"},
+    )
+    assert second.returncode == 0, second.stderr
+    assert len(install_lines(tmp_path)) == 2 * once
+    assert "skipping pip" not in second.stdout
+    assert "sbatchman==" not in (tmp_path / "pip.log").read_text()
+
+
+def test_pip_is_never_asked_before_the_install_and_dry_run_asks_it_nothing(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = run_install(root, "--account", "TESTACCT", "--no-check")
+    assert result.returncode == 0, result.stderr
+    assert pip_lines(tmp_path) == [f"install -e {root}/sbatchman"]
+    dry = run_install(
         root,
         "--account",
         "TESTACCT",
         "--dry-run",
-        env_extra={"STUB_PIP_SHOW_VERSION": "2.0.4"},
+        env_extra={"STUB_PIP_SHOW_LOCATION": f"{root}/sbatchman"},
     )
-    assert result.returncode == 0, result.stderr
-    assert "pip install sbatchman==2.0.4" in result.stdout
-    assert "skipping pip" not in result.stdout
+    assert dry.returncode == 0, dry.stderr
+    assert f"pip install -e {root}/sbatchman" in dry.stdout
+    assert pip_lines(tmp_path) == [f"install -e {root}/sbatchman"]
+
+
+def test_a_missing_sbatchman_checkout_stops_step_2_like_a_missing_crab_checkout(tmp_path):
+    root = make_umbrella(tmp_path)
+    (root / "sbatchman" / "pyproject.toml").unlink()
+    result = run_install(root, "--account", "TESTACCT")
+    assert result.returncode == 1
+    assert "sbatchman/pyproject.toml is missing" in result.stderr
+    assert "git submodule update --init" in result.stderr
+    assert_nothing_slow_ran(tmp_path, root)
+    assert not (tmp_path / "pip.log").exists()
+    assert not (tmp_path / "make-env.log").exists()
+
+
+def test_a_missing_crab_checkout_still_stops_step_2(tmp_path):
+    root = make_umbrella(tmp_path)
+    (root / "CRAB" / "Makefile").unlink()
+    result = run_install(root, "--account", "TESTACCT")
+    assert result.returncode == 1
+    assert "CRAB/Makefile is missing" in result.stderr
     assert not (tmp_path / "pip.log").exists()
 
 
-def test_laptop_role_installs_the_visualization_extra_even_when_the_pin_is_installed(tmp_path):
+def test_dry_run_with_a_git_checkout_notes_the_missing_sbatchman_submodule(tmp_path):
     root = make_umbrella(tmp_path)
-    result = run_install(
-        root, "--role", "laptop", env_extra={"STUB_PIP_SHOW_VERSION": "2.0.4"}
-    )
+    (root / ".git").mkdir()
+    (root / "sbatchman" / "pyproject.toml").unlink()
+    result = run_install(root, "--account", "TESTACCT", "--dry-run")
     assert result.returncode == 0, result.stderr
-    installs = install_lines(tmp_path)
-    assert len(installs) == 2, installs
-    assert "[web]" in installs[0]
-    assert installs[1] == "install sbatchman[visualization]==2.0.4"
-    assert "skipping pip" not in result.stdout
+    assert f"+ git -C {root} submodule update --init" in result.stdout
+    assert "note: sbatchman/pyproject.toml is not there yet" in result.stderr
+    assert not (tmp_path / "pip.log").exists()
 
 
 def test_without_offline_pip_gets_no_index_settings(tmp_path):
@@ -1099,6 +1146,9 @@ def test_offline_sets_pip_to_the_default_wheel_folder_for_make_and_pip(tmp_path,
     assert env_log(tmp_path, "make-env.log") == [expected]
     pip_env = env_log(tmp_path, "pip-env.log")
     assert pip_env and set(pip_env) == {expected}
+    # Every pip call, the editable install of the sbatchman/ folder among them, saw the setting.
+    assert len(pip_env) == len(pip_lines(tmp_path))
+    assert any("/sbatchman" in line and "-e" in line for line in install_lines(tmp_path))
     assert f"+ export PIP_NO_INDEX=1 PIP_FIND_LINKS={wheels}" in result.stdout
 
 
@@ -1254,7 +1304,7 @@ def test_an_account_among_the_slurm_associations_installs_as_before(tmp_path):
     assert "note:" not in result.stderr
     assert 'SLURM_ACCOUNT="proj"' in (root / "site" / "local.env").read_text()
     assert "account: proj\n" in (root / ".local" / "configs.yaml").read_text()
-    assert "sbatchman==2.0.4" in (tmp_path / "pip.log").read_text()
+    assert f"install -e {root}/sbatchman\n" in (tmp_path / "pip.log").read_text()
     assert "install.sh finished: role cluster" in result.stdout
 
 
@@ -1289,7 +1339,7 @@ def test_without_sacctmgr_one_note_and_the_install_goes_on(tmp_path):
     notes = [ln for ln in result.stderr.splitlines() if "note:" in ln]
     assert len(notes) == 1, result.stderr
     assert "TESTACCT" in notes[0] and "not checked against Slurm" in notes[0]
-    assert "sbatchman==2.0.4" in (tmp_path / "pip.log").read_text()
+    assert f"install -e {root}/sbatchman\n" in (tmp_path / "pip.log").read_text()
 
 
 @pytest.mark.parametrize(
@@ -1306,7 +1356,7 @@ def test_a_sacctmgr_that_cannot_answer_gives_a_note_not_a_failure(tmp_path, line
     notes = [ln for ln in result.stderr.splitlines() if "note:" in ln]
     assert len(notes) == 1, result.stderr
     assert "not checked against Slurm" in notes[0]
-    assert "sbatchman==2.0.4" in (tmp_path / "pip.log").read_text()
+    assert f"install -e {root}/sbatchman\n" in (tmp_path / "pip.log").read_text()
 
 
 def test_skip_account_check_never_runs_sacctmgr_and_says_so(tmp_path):
@@ -1321,7 +1371,7 @@ def test_skip_account_check_never_runs_sacctmgr_and_says_so(tmp_path):
         ln for ln in (result.stdout + result.stderr).splitlines() if "--skip-account-check" in ln
     ]
     assert len(said) == 1 and "not checked against Slurm" in said[0], said
-    assert "sbatchman==2.0.4" in (tmp_path / "pip.log").read_text()
+    assert f"install -e {root}/sbatchman\n" in (tmp_path / "pip.log").read_text()
 
 
 def test_skip_account_check_keeps_the_regex_check(tmp_path):

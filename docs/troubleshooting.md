@@ -65,13 +65,14 @@ install.sh: the account may only contain letters, digits, '_', '.' and '-'
 
 The account name has another character, such as a space. Run the installer again with the exact account name.
 
-### "CRAB/Makefile is missing"
+### "CRAB/Makefile is missing" and "sbatchman/pyproject.toml is missing"
 
 ```text
 CRAB/Makefile is missing. Run 'git submodule update --init' and try again.
+sbatchman/pyproject.toml is missing. Run 'git submodule update --init' and try again.
 ```
 
-The clone has no submodules. Fetch them, then run the installer again:
+The clone lacks a submodule (CRAB or SbatchMan). Fetch them, then run the installer again:
 
 ```bash
 git submodule update --init
@@ -132,14 +133,14 @@ rm -rf CRAB/.venv
 ./install.sh
 ```
 
-### "FAIL sbatchman version"
+### "FAIL sbatchman folder"
 
 ```text
-FAIL sbatchman version: found 2.0.3, expected 2.0.4
-FAIL sbatchman version: pip show sbatchman failed:
+FAIL sbatchman folder: pip show sbatchman says 'Editable project location: /path/to/other/sbatchman', expected '/path/to/crab-sbatchman/sbatchman'
+FAIL sbatchman folder: pip show sbatchman failed:
 ```
 
-SbatchMan is missing from the environment or is not the version the umbrella pins. Run the installer again:
+SbatchMan is missing from the environment, or it comes from another folder. The umbrella installs it from its own `sbatchman/` folder. Run the installer again:
 
 ```bash
 ./install.sh

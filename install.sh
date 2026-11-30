@@ -4,9 +4,6 @@
 # them and runs nothing.
 set -euo pipefail
 
-# The one place that pins SbatchMan (override from the environment).
-SBATCHMAN_VERSION="${SBATCHMAN_VERSION:-2.0.4}"
-
 usage() {
     cat <<'EOF'
 Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
@@ -14,7 +11,9 @@ Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
                     [--offline] [-h|--help]
 
   --role ROLE      cluster (default): CRAB, SbatchMan and the configs file.
-                   laptop: CRAB with the web dashboard and SbatchMan with its plots.
+                   laptop: CRAB with the web dashboard and SbatchMan with its plots and its
+                   fetch and sync commands. SbatchMan comes from the sbatchman/ folder of this
+                   repository (an editable install), never from the package index.
   --cluster NAME   the cluster this install is for (cluster role): it picks site/NAME.env, the
                    block NAME in configs/clusters.yaml and the SBATCHMAN_CLUSTER_NAME that
                    env.sh exports. Letters, digits, '_', '.' and '-'. The name is saved in
@@ -38,6 +37,10 @@ Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
   --offline        no network: every pip call (also inside 'make core') reads wheels only from
                    the folder $WHEELHOUSE (default: .wheelhouse in this folder). Stops with an
                    error if that folder is missing; fill it with 'pip download -d <folder> ...'.
+                   The folder needs setuptools (the editable install of sbatchman/ builds with
+                   it) and the packages SbatchMan depends on: pandas typer textual rich PyYAML
+                   platformdirs paramiko tomli_w, and for the laptop role also pysqlite3
+                   'matplotlib>=3.5' 'seaborn>=0.12' numpy.
 EOF
 }
 
@@ -139,14 +142,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 CRAB_DIR="$ROOT/CRAB"
 VENV_BIN="$CRAB_DIR/.venv/bin"
 
-# sbatchman_installed_version: asks the venv's pip. Sets SBATCHMAN_FOUND (the installed version,
-# "" when none) and PIP_SHOW_OUT (pip's output); returns pip's status.
+# sbatchman_installed_location: asks the venv's pip. Sets SBATCHMAN_FOUND (the "Editable project
+# location" pip prints, "" when it prints none) and PIP_SHOW_OUT (pip's output); returns pip's status.
 SBATCHMAN_FOUND=""
 PIP_SHOW_OUT=""
-sbatchman_installed_version() {
+sbatchman_installed_location() {
     SBATCHMAN_FOUND=""
     if PIP_SHOW_OUT="$("$VENV_BIN/pip" show sbatchman 2>&1)"; then
-        SBATCHMAN_FOUND="$(printf '%s\n' "$PIP_SHOW_OUT" | sed -n 's/^Version: *//p' | head -n 1)"
+        SBATCHMAN_FOUND="$(printf '%s\n' "$PIP_SHOW_OUT" | sed -n 's/^Editable project location: *//p' | head -n 1)"
         return 0
     fi
     return 1
@@ -362,18 +365,20 @@ if [[ "$ROLE" == cluster ]]; then
     fi
 fi
 
-# 2. The CRAB checkout.
-if [[ ! -e "$CRAB_DIR/Makefile" && -e "$ROOT/.git" ]]; then
+# 2. The CRAB and SbatchMan checkouts (two submodules).
+if [[ ( ! -e "$CRAB_DIR/Makefile" || ! -e "$ROOT/sbatchman/pyproject.toml" ) && -e "$ROOT/.git" ]]; then
     run git -C "$ROOT" submodule update --init
 fi
-if [[ ! -e "$CRAB_DIR/Makefile" ]]; then
-    if [[ $DRY_RUN -eq 1 && -e "$ROOT/.git" ]]; then
-        echo "install.sh: note: CRAB/Makefile is not there yet; the submodule update above would fetch it." >&2
-    else
-        echo "install.sh: CRAB/Makefile is missing. Run 'git submodule update --init' and try again." >&2
-        exit 1
+for submodule_file in CRAB/Makefile sbatchman/pyproject.toml; do
+    if [[ ! -e "$ROOT/$submodule_file" ]]; then
+        if [[ $DRY_RUN -eq 1 && -e "$ROOT/.git" ]]; then
+            echo "install.sh: note: $submodule_file is not there yet; the submodule update above would fetch it." >&2
+        else
+            echo "install.sh: $submodule_file is missing. Run 'git submodule update --init' and try again." >&2
+            exit 1
+        fi
     fi
-fi
+done
 
 # 3. The wrappers: CRAB/wrappers is a relative link to the submodule.
 if [[ -e "$CRAB_DIR/wrappers" || -L "$CRAB_DIR/wrappers" ]]; then
@@ -387,19 +392,14 @@ fi
 # 4. CRAB with the web-less core, in CRAB/.venv.
 run make -C "$CRAB_DIR" core
 
-# 5. SbatchMan into the same venv.
-# Cluster role: pip is not called when the pinned version is already there (never asked on
-# --dry-run: the venv may not exist). The laptop role always installs the visualization extra,
-# because pip show cannot tell whether the extra's packages are present.
+# 5. SbatchMan into the same venv, from the sbatchman/ submodule (an editable install). pip always
+# runs: it is quick when nothing changed, and a version number would not tell two commits apart.
+# The laptop role adds the extras: plots (visualization) and fetch, sync and remotes-config (ssh).
 if [[ "$ROLE" == cluster ]]; then
-    if [[ $DRY_RUN -eq 0 ]] && sbatchman_installed_version && [[ "$SBATCHMAN_FOUND" == "$SBATCHMAN_VERSION" ]]; then
-        echo "sbatchman $SBATCHMAN_VERSION is already installed, skipping pip"
-    else
-        run "$VENV_BIN/pip" install "sbatchman==$SBATCHMAN_VERSION"
-    fi
+    run "$VENV_BIN/pip" install -e "$ROOT/sbatchman"
 else
     run "$VENV_BIN/pip" install -e "$CRAB_DIR[web]"
-    run "$VENV_BIN/pip" install "sbatchman[visualization]==$SBATCHMAN_VERSION"
+    run "$VENV_BIN/pip" install -e "$ROOT/sbatchman[visualization,ssh]"
 fi
 
 # 6. Cluster only: the configs file (the cluster and the account were resolved and checked in step 1b).
@@ -648,7 +648,7 @@ check_install() {
     echo
     if [[ $DRY_RUN -eq 1 ]]; then
         echo "would check: python 3.11 or newer in the venv"
-        echo "would check: sbatchman $SBATCHMAN_VERSION installed in the venv"
+        echo "would check: sbatchman is installed from the sbatchman/ folder"
         echo "would check: crab resolves inside CRAB/.venv/bin"
         echo "would check: sbatchman resolves inside CRAB/.venv/bin"
         echo "would check: the wrappers folders are not empty"
@@ -670,15 +670,17 @@ check_install() {
         found="$("$VENV_BIN/python" --version 2>&1 || true)"
         check_fail "python in the venv" "CRAB/.venv/bin/python needs 3.11 or newer, found: $(one_line "$found")"
     fi
-    if sbatchman_installed_version; then
+    if sbatchman_installed_location; then
         found="$SBATCHMAN_FOUND"
-        if [[ "$found" == "$SBATCHMAN_VERSION" ]]; then
-            check_ok "sbatchman $SBATCHMAN_VERSION installed in the venv"
+        if [[ "$found" == "$ROOT/sbatchman" ]]; then
+            check_ok "sbatchman is installed from the sbatchman/ folder"
+        elif [[ -n "$found" ]]; then
+            check_fail "sbatchman folder" "pip show sbatchman says 'Editable project location: $found', expected '$ROOT/sbatchman'"
         else
-            check_fail "sbatchman version" "found ${found:-none}, expected $SBATCHMAN_VERSION"
+            check_fail "sbatchman folder" "pip show sbatchman has no 'Editable project location:' line, expected '$ROOT/sbatchman'"
         fi
     else
-        check_fail "sbatchman version" "pip show sbatchman failed: $(one_line "$PIP_SHOW_OUT")"
+        check_fail "sbatchman folder" "pip show sbatchman failed: $(one_line "$PIP_SHOW_OUT")"
     fi
 
     # b. The two commands resolve inside the venv once env.sh has put it first on PATH.

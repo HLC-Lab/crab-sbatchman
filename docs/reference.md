@@ -17,10 +17,10 @@ Look up the options of `install.sh`, what `env.sh` sets, the files of the repo a
 | `--no-check` | Skip the self-check at the end. The check prints one `OK` or `FAIL` line per item and submits no Slurm job. |
 | `--full-check` | In the self-check, run `crab validate` on every variable combination of each jobs file. Without it the check runs the first and the last combination only. |
 | `--dry-run` | Print every command and file write, run and write nothing. |
-| `--offline` | Use no network: every `pip` call reads wheels only from the folder in the environment variable `WHEELHOUSE` (default `.wheelhouse` in the umbrella folder). The installer stops if that folder is missing. Fill it with `pip download`. |
+| `--offline` | Use no network: every `pip` call reads wheels only from the folder in the environment variable `WHEELHOUSE` (default `.wheelhouse` in the umbrella folder). The installer stops if that folder is missing. Fill it on a machine with network, then copy the folder over (the command shows the default one): `pip download -d .wheelhouse setuptools pandas typer textual rich PyYAML platformdirs paramiko tomli_w`. `setuptools` builds the editable install of `sbatchman/`, and the other names are the packages SbatchMan needs. For the laptop role add `pysqlite3 matplotlib seaborn numpy`. CRAB needs its own packages too: `CRAB/pyproject.toml` lists them. |
 | `-h`, `--help` | Print the usage and exit. |
 
-The environment variable `SBATCHMAN_VERSION` sets the SbatchMan version to install (default `2.0.4`).
+SbatchMan comes from the `sbatchman/` folder of the umbrella, not from the package index (an editable install, version `2.0.4`). The installer runs `pip install -e` on that folder every time. The cluster role installs it as it is. The laptop role adds the extras `visualization` (the plots) and `ssh` (`sbatchman fetch`, `sync` and `remotes-config`).
 
 | Exit code | Meaning |
 |---|---|

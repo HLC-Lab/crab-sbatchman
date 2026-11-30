@@ -10,7 +10,7 @@ import pytest
 import pins
 
 ROOT = Path(__file__).resolve().parent.parent
-PIN_PAGES = ("benchmarks.md", "reference.md", "troubleshooting.md")
+PIN_PAGES = ("benchmarks.md", "reference.md")
 ROOT_PAGES = ("README.md", "RELEASING.md", "CONTRIBUTING.md")
 WRONG_VERSION = "0.0.1"
 
@@ -39,9 +39,8 @@ def _append(path: Path, sentence: str) -> None:
 
 def test_the_script_reads_the_pins_from_the_sources():
     found = pins.read()
-    install = (ROOT / "install.sh").read_text()
-    default = re.search(r'^SBATCHMAN_VERSION="\$\{SBATCHMAN_VERSION:-([^}]+)\}"$', install, re.MULTILINE)
-    assert found["sbatchman"] == default.group(1)
+    project = (ROOT / "sbatchman" / "pyproject.toml").read_text()
+    assert found["sbatchman"] == re.search(r'^version = "([^"]+)"$', project, re.MULTILINE).group(1)
     version = re.search(r'__version__ = "([^"]+)"', (ROOT / "CRAB/src/crab/__init__.py").read_text())
     assert found["crab_version"] == version.group(1)
     assert found["crab_tag"] == f"v{found['crab_version']}+sbatchman"
@@ -51,12 +50,14 @@ def test_the_script_reads_the_pins_from_the_sources():
 
 
 def test_a_missing_source_stops_the_script_with_a_message_that_names_it(tmp_path):
-    with pytest.raises(SystemExit, match="install.sh is missing"):
+    with pytest.raises(SystemExit, match="sbatchman/pyproject.toml is missing, run `git submodule update --init`"):
         pins.read(root=tmp_path)
-    (tmp_path / "install.sh").write_text("echo no pin here\n")
-    with pytest.raises(SystemExit, match="no SBATCHMAN_VERSION"):
+    project = tmp_path / "sbatchman" / "pyproject.toml"
+    project.parent.mkdir()
+    project.write_text("[project]\nname = \"sbatchman\"\n")
+    with pytest.raises(SystemExit, match="sbatchman/pyproject.toml has no version"):
         pins.read(root=tmp_path)
-    (tmp_path / "install.sh").write_text('SBATCHMAN_VERSION="${SBATCHMAN_VERSION:-1.2.3}"\n')
+    project.write_text('[project]\nversion = "1.2.3"\n')
     with pytest.raises(SystemExit, match="git submodule update --init"):
         pins.read(root=tmp_path)
     init = tmp_path / "CRAB" / "src" / "crab" / "__init__.py"
@@ -76,7 +77,7 @@ def test_every_pin_site_in_the_docs_matches_the_source():
 def test_a_hand_typed_pin_is_caught(docs_copy):
     found = pins.read()
     _edit(docs_copy / "benchmarks.md", f"blob/{found['crab_tag']}/", "blob/v1.4.0+sbatchman/")
-    _edit(docs_copy / "reference.md", f"(default `{found['sbatchman']}`)", f"(default `{WRONG_VERSION}`)")
+    _edit(docs_copy / "reference.md", f"version `{found['sbatchman']}`)", f"version `{WRONG_VERSION}`)")
     problems = pins.check(docs_dir=docs_copy)
     assert any(p.startswith("benchmarks.md:") and "crab_tag" in p for p in problems), problems
     assert any(p.startswith("reference.md:") and "sbatchman" in p for p in problems), problems
@@ -111,8 +112,7 @@ def test_a_pin_in_a_root_page_is_caught(tmp_path):
 def test_write_fixes_the_sites_and_is_idempotent(docs_copy):
     found = pins.read()
     _edit(docs_copy / "benchmarks.md", f"blob/{found['crab_tag']}/", "blob/v1.4.0+sbatchman/")
-    _edit(docs_copy / "reference.md", f"(default `{found['sbatchman']}`)", f"(default `{WRONG_VERSION}`)")
-    _edit(docs_copy / "troubleshooting.md", f"expected {found['sbatchman']}", f"expected {WRONG_VERSION}")
+    _edit(docs_copy / "reference.md", f"version `{found['sbatchman']}`)", f"version `{WRONG_VERSION}`)")
     assert pins.check(docs_dir=docs_copy) != []
     changed = pins.write(docs_dir=docs_copy)
     assert sorted(p.name for p in changed) == list(PIN_PAGES)

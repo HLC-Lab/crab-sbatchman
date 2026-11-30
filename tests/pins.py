@@ -4,7 +4,8 @@
     python tests/pins.py --check    exit 1 and list every pin that is wrong or hand-typed
     python tests/pins.py --write    rewrite the pin sites in the docs
 
-Sources: SBATCHMAN_VERSION in install.sh, and the CRAB submodule (the gitlink commit in the index and __version__).
+Sources: the SbatchMan submodule (the version in sbatchman/pyproject.toml), and the CRAB submodule (the gitlink
+commit in the index and __version__).
 """
 
 import argparse
@@ -18,15 +19,13 @@ ROOT = Path(__file__).resolve().parent.parent
 # A site is (page name, regex with one capture group holding the pin, pin name).
 SITES = [
     ("*", re.compile(r"github\.com/HLC-Lab/CRAB/blob/([^/\s)]+)/"), "crab_tag"),
-    ("reference.md", re.compile(r"SBATCHMAN_VERSION` sets the SbatchMan version to install \(default `([^`]+)`\)"), "sbatchman"),
-    ("troubleshooting.md", re.compile(r"FAIL sbatchman version: found \S+, expected (\S+)$", re.MULTILINE), "sbatchman"),
+    ("reference.md", re.compile(r"\(an editable install, version `([^`]+)`\)"), "sbatchman"),
 ]
 # Pages that must hold at least one site of that pin: a rewrite that drops it fails the check.
-REQUIRED = [("benchmarks.md", "crab_tag"), ("reference.md", "sbatchman"), ("troubleshooting.md", "sbatchman")]
+REQUIRED = [("benchmarks.md", "crab_tag"), ("reference.md", "sbatchman")]
 # Version-like text that is not a pin (page name, regex of the text, why).
 ALLOWED = [
     ("troubleshooting.md", re.compile(r"Python 3\.6\.8"), "the old system Python that the installer refuses"),
-    ("troubleshooting.md", re.compile(r"found 2\.0\.3,"), "a deliberate wrong value in the sample failure line"),
     (
         "launch.md",
         re.compile(r"module load gcc/12\.2\.0 openmpi/4\.1\.6--gcc--12\.2\.0-cuda-12\.2 cuda/12\.2 cmake/3\.27\.9"),
@@ -50,12 +49,12 @@ def _fail(message: str) -> SystemExit:
 
 def read(root: Path | None = None) -> dict[str, str]:
     root = root or ROOT
-    install = root / "install.sh"
-    if not install.is_file():
-        raise _fail("install.sh is missing, it holds the SbatchMan pin")
-    sbatchman = re.search(r'^SBATCHMAN_VERSION="\$\{SBATCHMAN_VERSION:-([^}]+)\}"$', install.read_text(), re.MULTILINE)
+    project = root / "sbatchman" / "pyproject.toml"
+    if not project.is_file():
+        raise _fail("sbatchman/pyproject.toml is missing, run `git submodule update --init`")
+    sbatchman = re.search(r'^version = "([^"]+)"$', project.read_text(), re.MULTILINE)
     if not sbatchman:
-        raise _fail("install.sh has no SBATCHMAN_VERSION=\"${SBATCHMAN_VERSION:-X}\" line")
+        raise _fail("sbatchman/pyproject.toml has no version = \"X\" line")
     init = root / "CRAB" / "src" / "crab" / "__init__.py"
     if not init.is_file():
         raise _fail("CRAB/src is missing, run `git submodule update --init`")
