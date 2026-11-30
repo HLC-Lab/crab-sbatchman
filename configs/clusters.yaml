@@ -1,7 +1,7 @@
 # TEMPLATE of the SbatchMan configs file for Leonardo (CINECA), in the format HICREST's `configs.yaml`
 # files use. Do not edit the filled copy: `./install.sh` fills this file into
-# `.local/configs.leonardo.yaml`, and every jobs file under `benchmarks/` loads that copy through
-# `configs: ../../.local/configs.leonardo.yaml`, so `sbatchman launch -f <jobs file>` needs no
+# `.local/configs.yaml`, and every jobs file under `benchmarks/` loads that copy through
+# `configs: ../../.local/configs.yaml`, so `sbatchman launch -f <jobs file>` needs no
 # `sbatchman configure`. Running `./install.sh` again refreshes the copy.
 #
 # The installer replaces four tokens, written in angle brackets in the lines below, and refuses to

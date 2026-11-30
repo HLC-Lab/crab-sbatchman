@@ -314,8 +314,8 @@ fi
 
 # 6. Cluster only: the configs file (the account was resolved and checked in step 1b).
 if [[ "$ROLE" == cluster ]]; then
-    TEMPLATE="$ROOT/configs/leonardo.yaml"
-    TARGET="$ROOT/.local/configs.leonardo.yaml"
+    TEMPLATE="$ROOT/configs/clusters.yaml"
+    TARGET="$ROOT/.local/configs.yaml"
     if [[ ! -f "$TEMPLATE" ]]; then
         if [[ $DRY_RUN -eq 1 ]]; then
             echo "install.sh: note: $TEMPLATE is not there yet; the configs file would not be written." >&2

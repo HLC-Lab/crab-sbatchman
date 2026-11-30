@@ -24,7 +24,7 @@ The jobs files read both through `$SBATCHMAN_WD`, the folder you launch from (`b
 `pseudo_dir` lines of the input into the run folder, which is why the input carries placeholder
 values for them. No download happens on a compute node: the pseudopotential must already be here, see `get-upf.sh` above.
 
-Both jobs files use the `crab_qe_<nodes>` config of `.local/configs.leonardo.yaml` (filled by `install.sh` from `configs/leonardo.yaml`), not `crab_run_<nodes>`.
+Both jobs files use the `crab_qe_<nodes>` config of `.local/configs.yaml` (filled by `install.sh` from `configs/clusters.yaml`), not `crab_run_<nodes>`.
 The only QE module on Leonardo is a CUDA build behind the `profile/chem-phys` profile
 (`module load profile/chem-phys quantum-espresso`): without a GPU, `pw.x` aborts at start with
 `error in Message Passing (mp) module, error code 9100`. `crab_qe_<nodes>` therefore requests 4 GPUs

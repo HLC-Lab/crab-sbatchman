@@ -77,7 +77,7 @@ def test_configs_substitution_is_literal_for_pattern_special_characters(tmp_path
     )
     result = run_install(root, "--account", "A.B-c_1", "--no-check")
     assert result.returncode == 0, result.stderr
-    filled = (root / ".local" / "configs.leonardo.yaml").read_text()
+    filled = (root / ".local" / "configs.yaml").read_text()
     assert filled == (
         "account: A.B-c_1\n"
         'partition: p&q/r*s\\t"u\n'
@@ -89,10 +89,10 @@ def test_configs_substitution_is_literal_for_pattern_special_characters(tmp_path
 
 def test_configs_template_without_final_newline_stays_byte_exact(tmp_path):
     root = make_umbrella(tmp_path)
-    _write(root / "configs" / "leonardo.yaml", "account: <YOUR_ACCOUNT>\n\n\n  tail: <SLURM_QOS>")
+    _write(root / "configs" / "clusters.yaml", "account: <YOUR_ACCOUNT>\n\n\n  tail: <SLURM_QOS>")
     result = run_install(root, "--account", "ACC", "--no-check")
     assert result.returncode == 0, result.stderr
-    filled = (root / ".local" / "configs.leonardo.yaml").read_bytes()
+    filled = (root / ".local" / "configs.yaml").read_bytes()
     assert filled == b"account: ACC\n\n\n  tail: testqos"
 
 
@@ -238,6 +238,6 @@ def test_stubbed_install_behaves_the_same_under_bash_3_2_and_the_host_bash(tmp_p
     assert old["runs"] == host["runs"]
     assert old["files"] == host["files"]
     if name in ("cluster-no-check", "cluster-special-characters"):
-        assert (tmp_path / "umbrella" / ".local" / "configs.leonardo.yaml").is_file()
+        assert (tmp_path / "umbrella" / ".local" / "configs.yaml").is_file()
     if name == "cluster-full-check":
         assert "(3 config(s))" in old["runs"][0][1]

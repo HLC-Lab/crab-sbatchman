@@ -16,7 +16,7 @@
 #   end: "" waits for the app to finish, "f" stops it when the others end. Change: "f" for noise.
 
 # The SbatchMan configs file, relative to this jobs file. Change: nothing, install.sh fills it.
-configs: ../../.local/configs.leonardo.yaml
+configs: ../../.local/configs.yaml
 # The values SbatchMan substitutes for {name} placeholders, one job per combination. Change: nothing.
 variables:
   # Node counts to submit. Change: your node counts, each needs a crab_run_<nodes> config.

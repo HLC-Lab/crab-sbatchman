@@ -17,7 +17,7 @@ The login node needs two things before you start:
 - Python 3.11 or newer. After `module load python`, run `python3 --version`. A good result is `Python 3.11.x` or a higher number. With an older one the installer stops at once and says which version it found.
 - Outbound https access. `git clone` and the submodule update fetch from `github.com`, and `pip` downloads the packages from the Python package index. If your login node cannot reach them, the install stops there; for the `pip` part see `--offline` in [Reference](reference.md#installsh).
 
-Clone the umbrella into a folder that the compute nodes see at the same path, not onto a disk that only the login node has. The clone holds the virtual environment, the wrappers and the receipts, and every job reads them by their path (`PATH`, `CRAB_ROOT` and `CRAB_PATH_WRAPPERS` in `env` of `configs/leonardo.yaml`). Job output goes into the clone, in `benchmarks/*/SbatchMan`. Your site's documentation says which folders the compute nodes share.
+Clone the umbrella into a folder that the compute nodes see at the same path, not onto a disk that only the login node has. The clone holds the virtual environment, the wrappers and the receipts, and every job reads them by their path (`PATH`, `CRAB_ROOT` and `CRAB_PATH_WRAPPERS` in `env` of `configs/clusters.yaml`). Job output goes into the clone, in `benchmarks/*/SbatchMan`. Your site's documentation says which folders the compute nodes share.
 
 On a login node:
 
@@ -78,6 +78,6 @@ On a laptop, run `./install.sh --role laptop` instead: a bare `./install.sh` run
 
 The installer rewrites `env.sh`, so run `source env.sh` again in every shell after it.
 
-If you edited `configs/leonardo.yaml` for another cluster, `git pull` can stop on that file: [Configs file](presets.md) gives the steps.
+If you edited `configs/clusters.yaml` for another cluster, `git pull` can stop on that file: [Configs file](presets.md) gives the steps.
 
 Do not run `crab update` in the umbrella: it pins CRAB and the wrappers to tested commits.

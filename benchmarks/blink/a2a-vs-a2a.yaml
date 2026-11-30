@@ -1,16 +1,16 @@
 # All-to-all baseline versus the same all-to-all next to an all-to-all aggressor.
 #
 # Setup: `./install.sh` already ran `sbatchman init` in this folder and filled the configs
-# file `.local/configs.leonardo.yaml` (account, partition, QOS and the CRAB path). Before
+# file `.local/configs.yaml` (account, partition, QOS and the CRAB path). Before
 # launching, run `source env.sh` from the umbrella root: it activates the environment and
 # exports SBATCHMAN_CLUSTER_NAME=leonardo, which must equal the cluster block name
 # (`leonardo`) of the configs file. Then, from this folder, check what SbatchMan would submit
 # and launch:
 #   sbatchman launch -f a2a-vs-a2a.yaml --dry-run
 #   sbatchman launch -f a2a-vs-a2a.yaml
-# `configs.leonardo.yaml` defines one SbatchMan config per node count, named crab_run_<nodes>; its
+# `configs.yaml` defines one SbatchMan config per node count, named crab_run_<nodes>; its
 # `nodes` list must hold every value of `nodes` below.
-# The `time` in configs/leonardo.yaml (the template) must cover six experiments in a row (three baselines and
+# The `time` in configs/clusters.yaml (the template) must cover six experiments in a row (three baselines and
 # three noise runs).
 #
 # Measures: how much all-to-all noise slows an all-to-all (Blink alltoall_b, the victim), at
@@ -33,8 +33,8 @@
 #
 # To shrink the sweep, edit the two lists under `variables` (for example `nodes: [4]` and
 # `msgsize: [1048576]` give one job). Every `nodes` value needs a crab_run_<nodes> config, so the
-# `nodes` list in configs/leonardo.yaml (the template) must cover them.
-configs: ../../.local/configs.leonardo.yaml
+# `nodes` list in configs/clusters.yaml (the template) must cover them.
+configs: ../../.local/configs.yaml
 variables:
   nodes:
     - 4

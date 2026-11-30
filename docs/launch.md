@@ -19,7 +19,7 @@ crab setup
 1. Choose "Install or configure a supported benchmark".
 2. Tick the Blink Suite and untick the others.
 3. At the strategy prompt, type `4` for "Download and compile from source layout". Enter picks `1`, auto-detect, which does not build Blink. For a binary that is already built, type `2` for "Provide explicit manual path layout" and give its path.
-4. At the module prompt, type the Leonardo line. It loads the modules of `crab_run_{nodes}` in `configs/leonardo.yaml`, plus CUDA and CMake for the build. CRAB saves it in the receipt, so jobs load the same modules.
+4. At the module prompt, type the Leonardo line. It loads the modules of `crab_run_{nodes}` in `configs/clusters.yaml`, plus CUDA and CMake for the build. CRAB saves it in the receipt, so jobs load the same modules.
 
    ```text
    module load gcc/12.2.0 openmpi/4.1.6--gcc--12.2.0-cuda-12.2 cuda/12.2 cmake/3.27.9

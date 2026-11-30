@@ -54,7 +54,7 @@ exec "@PYTHON@" "$@"
 """
 
 JOBS_FILE = """\
-configs: ../../.local/configs.leonardo.yaml
+configs: ../../.local/configs.yaml
 variables:
   nodes:
     - 2
@@ -208,7 +208,7 @@ def make_umbrella(tmp_path: Path) -> Path:
     _write(root / "benchmarks" / "blink" / "smoke.yaml", JOBS_FILE)
     _write(root / "benchmarks" / "qe" / "qe-alone.yaml", JOBS_FILE)
     _write(root / "site" / "leonardo.env", SITE_ENV)
-    _write(root / "configs" / "leonardo.yaml", TOKEN_TEMPLATE)
+    _write(root / "configs" / "clusters.yaml", TOKEN_TEMPLATE)
     return root
 
 
@@ -289,7 +289,7 @@ def test_full_run_installs_everything(tmp_path):
     assert link.is_symlink()
     assert os.readlink(link) == "../crab-wrappers"
     assert "sbatchman==2.0.4" in (tmp_path / "pip.log").read_text()
-    configs = (root / ".local" / "configs.leonardo.yaml").read_text()
+    configs = (root / ".local" / "configs.yaml").read_text()
     assert "TESTACCT" in configs
     assert "testpart" in configs
     assert "testqos" in configs
@@ -330,7 +330,7 @@ def test_laptop_role_installs_web_extra_and_no_configs(tmp_path):
     pip_log = (tmp_path / "pip.log").read_text()
     assert "[web]" in pip_log
     assert "sbatchman[visualization]==2.0.4" in pip_log
-    assert not (root / ".local" / "configs.leonardo.yaml").exists()
+    assert not (root / ".local" / "configs.yaml").exists()
     assert not (root / "site" / "local.env").exists()
     assert (root / "benchmarks" / "blink" / "SbatchMan").is_dir()
     assert (root / "benchmarks" / "qe" / "SbatchMan").is_dir()
@@ -376,7 +376,7 @@ def test_local_env_is_used_and_account_flag_replaces_one_line(tmp_path):
     _write(root / "site" / "local.env", 'SLURM_ACCOUNT="FROMFILE"\nSLURM_QOS="myqos"\n')
     result = run_install(root)
     assert result.returncode == 0, result.stderr
-    configs = (root / ".local" / "configs.leonardo.yaml").read_text()
+    configs = (root / ".local" / "configs.yaml").read_text()
     assert "FROMFILE" in configs
     assert "myqos" in configs
     assert (root / "site" / "local.env").read_text() == (
@@ -385,7 +385,7 @@ def test_local_env_is_used_and_account_flag_replaces_one_line(tmp_path):
     result = run_install(root, "--account", "X")
     assert result.returncode == 0, result.stderr
     assert (root / "site" / "local.env").read_text() == 'SLURM_ACCOUNT="X"\nSLURM_QOS="myqos"\n'
-    assert "account: X\n" in (root / ".local" / "configs.leonardo.yaml").read_text()
+    assert "account: X\n" in (root / ".local" / "configs.yaml").read_text()
 
 
 def test_sbatchman_version_comes_from_the_environment(tmp_path):
@@ -592,8 +592,8 @@ def test_the_dry_run_launch_runs_in_a_temporary_copy_with_the_same_jobs_file(tmp
     assert root not in ran_in.parents
     assert ran_in.parts[-2:] == ("benchmarks", "blink")
     # The relative configs: line still reaches the umbrella's filled copy.
-    assert log["CONFIGS"] == str(root / ".local" / "configs.leonardo.yaml")
-    assert (root / ".local" / "configs.leonardo.yaml").is_file()
+    assert log["CONFIGS"] == str(root / ".local" / "configs.yaml")
+    assert (root / ".local" / "configs.yaml").is_file()
     assert log["SBATCHMAN_CLUSTER_NAME"] == "leonardo"
 
 
@@ -736,7 +736,7 @@ def test_check_failed_validate_names_the_file_and_later_checks_still_run(tmp_pat
     assert lines[-1].startswith("OK ") and "launch --dry-run" in lines[-1]
     assert "install.sh: 1 check(s) failed" in result.stdout.splitlines()
     # Everything before the check ran.
-    assert (root / ".local" / "configs.leonardo.yaml").is_file()
+    assert (root / ".local" / "configs.yaml").is_file()
     assert (root / "env.sh").is_file()
     assert "install.sh finished: role cluster" in result.stdout
 
@@ -1251,7 +1251,7 @@ def test_an_account_among_the_slurm_associations_installs_as_before(tmp_path):
     assert len(sacctmgr_calls(tmp_path)) == 1
     assert "note:" not in result.stderr
     assert 'SLURM_ACCOUNT="proj"' in (root / "site" / "local.env").read_text()
-    assert "account: proj\n" in (root / ".local" / "configs.leonardo.yaml").read_text()
+    assert "account: proj\n" in (root / ".local" / "configs.yaml").read_text()
     assert "sbatchman==2.0.4" in (tmp_path / "pip.log").read_text()
     assert "install.sh finished: role cluster" in result.stdout
 

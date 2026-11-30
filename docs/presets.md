@@ -2,7 +2,7 @@
 
 The configs file tells SbatchMan what to ask Slurm for: partition, time limit, modules and environment of each job. The umbrella ships one for Leonardo. SbatchMan reads more (a `scheduler` in each config, `per_cluster` and `map` variables, the `pbs` and `local` schedulers). The tables here cover what a Slurm config of the umbrella uses.
 
-The template is `configs/leonardo.yaml`. `./install.sh` fills its tokens and writes the copy `.local/configs.leonardo.yaml`, which every jobs file loads with `configs: ../../.local/configs.leonardo.yaml`. Edit the template, never the filled copy: the next install overwrites the copy. After each edit, refill the copy on the cluster. A good result ends with `install.sh: all checks passed`.
+The template is `configs/clusters.yaml`. `./install.sh` fills its tokens and writes the copy `.local/configs.yaml`, which every jobs file loads with `configs: ../../.local/configs.yaml`. Edit the template, never the filled copy: the next install overwrites the copy. After each edit, refill the copy on the cluster. A good result ends with `install.sh: all checks passed`.
 
 ```bash
 ./install.sh
@@ -65,7 +65,7 @@ A token is a name in capitals between angle brackets, such as `<YOUR_ACCOUNT>`. 
 
 A jobs file names a config in its `config:` key. Skip this section when `crab_run_{nodes}` (CPU) fits your application.
 
-1. Add a block under `configs:` in `configs/leonardo.yaml`.
+1. Add a block under `configs:` in `configs/clusters.yaml`.
 
    ```yaml
        - name: "myapp_{nodes}"
@@ -88,9 +88,9 @@ Every `nodes` value a job uses must be in the `nodes` list under `variables`.
 
 ## Another cluster
 
-The installer reads `configs/leonardo.yaml` and `site/leonardo.env` by name, plus your `site/local.env`, and writes `.local/configs.leonardo.yaml`. A file named `configs/<cluster>.yaml` is not read. For another Slurm cluster, keep these names, `leonardo` included, and change what is inside the files.
+The installer reads `configs/clusters.yaml` and `site/leonardo.env` by name, plus your `site/local.env`, and writes `.local/configs.yaml`. A file named `configs/<cluster>.yaml` is not read. For another Slurm cluster, keep these names, `leonardo` included, and change what is inside the files.
 
-Run these steps on the cluster login node, in the umbrella clone there. Never run a bare `./install.sh` on your laptop: it installs the cluster role, writes `site/local.env` and `.local/configs.leonardo.yaml`, and rewrites `env.sh` (the line that sets `CRAB_WEB_PORT` goes, `SBATCHMAN_CLUSTER_NAME` is added). On a laptop run `./install.sh --role laptop`, which writes `env.sh` back.
+Run these steps on the cluster login node, in the umbrella clone there. Never run a bare `./install.sh` on your laptop: it installs the cluster role, writes `site/local.env` and `.local/configs.yaml`, and rewrites `env.sh` (the line that sets `CRAB_WEB_PORT` goes, `SBATCHMAN_CLUSTER_NAME` is added). On a laptop run `./install.sh --role laptop`, which writes `env.sh` back.
 
 1. Create `site/local.env` (the clone has none, and Git ignores it) and put the settings of your cluster in it. If an earlier `./install.sh --account` made the file, edit its lines. The name takes letters, digits, `_`, `.` and `-`.
 
@@ -103,7 +103,7 @@ Run these steps on the cluster login node, in the umbrella clone there. Never ru
 
    `SLURM_ACCOUNT` is your Slurm account. `./install.sh --account NAME` gives the same and saves the name in `site/local.env`. With neither, the installer asks for the account. With no terminal to ask in, it stops with exit status 2.
 
-2. In `configs/leonardo.yaml`, rename the block `leonardo:` to the same name and change the lines of the list "Lines that are Leonardo's" after these steps. Make every change in that list now: step 3 runs `./install.sh`, which fills the copy from the file as it is then.
+2. In `configs/clusters.yaml`, rename the block `leonardo:` to the same name and change the lines of the list "Lines that are Leonardo's" after these steps. Make every change in that list now: step 3 runs `./install.sh`, which fills the copy from the file as it is then.
 3. Run `./install.sh`, then `source env.sh`. A good result is the line `OK sbatchman launch --dry-run on benchmarks/blink/smoke.yaml (submits nothing)`.
 4. Read the lines Slurm will get, as in step 4 of [Add your config](#add-your-config). In `benchmarks/blink`, run the dry run of [Launch the smoke test](launch.md#launch-the-smoke-test), then run `grep SBATCH SbatchMan/configs/<cluster>/crab_run_2.sh`. A good result holds your partition, account and QOS.
 
@@ -121,7 +121,7 @@ Lines that are Leonardo's and need your cluster's values:
 The installer does not do these for another cluster:
 
 - It fills the four tokens and leaves the block name, `modules`, `env`, `time` and `tasks_per_node` as they are.
-- It checks the account with `sacctmgr` (when it is on `PATH`) and nothing else the file holds. Without `sacctmgr` it prints the note `install.sh: note: sacctmgr is not on PATH, so the account myaccount was not checked against Slurm.` and goes on. `install.sh: all checks passed` and the dry run do not check the partition, the QOS, the time limit or the modules: a wrong one shows only when a job is submitted or runs. The dry run reads the filled copy `.local/configs.leonardo.yaml`, never the template, so it sees an edit only after `./install.sh` refilled the copy. It does catch a block name that differs from `SBATCHMAN_CLUSTER_NAME`, with `No configurations found for cluster`. The real run, the smoke test, is the check for everything else. [Check the limits of your site](#check-the-limits-of-your-site) gives the commands that check them. When the lookup stops the run because your account is not listed, fix the name with `--account`, or pass `--skip-account-check` if the lookup is wrong for your site ([Reference](reference.md#installsh)).
+- It checks the account with `sacctmgr` (when it is on `PATH`) and nothing else the file holds. Without `sacctmgr` it prints the note `install.sh: note: sacctmgr is not on PATH, so the account myaccount was not checked against Slurm.` and goes on. `install.sh: all checks passed` and the dry run do not check the partition, the QOS, the time limit or the modules: a wrong one shows only when a job is submitted or runs. The dry run reads the filled copy `.local/configs.yaml`, never the template, so it sees an edit only after `./install.sh` refilled the copy. It does catch a block name that differs from `SBATCHMAN_CLUSTER_NAME`, with `No configurations found for cluster`. The real run, the smoke test, is the check for everything else. [Check the limits of your site](#check-the-limits-of-your-site) gives the commands that check them. When the lookup stops the run because your account is not listed, fix the name with `--account`, or pass `--skip-account-check` if the lookup is wrong for your site ([Reference](reference.md#installsh)).
 - It registers no benchmark binary: `crab setup` does that on each cluster.
 - Its self-check submits no job. The [smoke test](launch.md#launch-the-smoke-test) shows that jobs start.
 - It serves one cluster for each checkout: it reads those file names and no others, and `env.sh` names one cluster. A second cluster is a second clone of the umbrella, on that cluster, with its own `site/local.env` and edited template. The laptop keeps one clone for all of them: one dashboard profile for each cluster (its install dir is that cluster's `<umbrella-dir>`), and one `[[clusters]]` block for each in `remotes-config.toml`, each with its own `fetch_dirs`; the `local` folders of two clusters can differ. `sbatchman fetch -c <cluster>` copies one cluster, and `sbatchman fetch` copies all of them.

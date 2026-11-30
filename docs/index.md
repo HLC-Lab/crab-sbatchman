@@ -12,7 +12,7 @@ This repo, the umbrella, installs both at matching versions and ships example be
 - Python 3.11 or newer on the cluster and on the laptop.
 - git and rsync on both: `sbatchman fetch` copies the results with it. [Install](install.md#before-you-start) says more.
 
-Another Slurm cluster can use the umbrella too. You edit two files (`site/local.env` and `configs/leonardo.yaml`), answer the questions of `crab setup` ([Register Blink](launch.md#register-blink)) and keep the rest. The checklist is [Another cluster](presets.md#another-cluster).
+Another Slurm cluster can use the umbrella too. You edit two files (`site/local.env` and `configs/clusters.yaml`), answer the questions of `crab setup` ([Register Blink](launch.md#register-blink)) and keep the rest. The checklist is [Another cluster](presets.md#another-cluster).
 
 ## Two ways to use it
 

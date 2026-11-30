@@ -739,7 +739,7 @@ def test_the_run_page_gives_the_leonardo_module_line_of_the_crab_docs():
         pytest.skip("the CRAB submodule is not checked out")
     assert LEONARDO_MODULE_LINE in crab_doc.read_text()
     # The CPU config of the configs file loads the same compiler and MPI.
-    configs = (ROOT / "configs" / "leonardo.yaml").read_text()
+    configs = (ROOT / "configs" / "clusters.yaml").read_text()
     assert '"gcc/12.2.0"' in configs and '"openmpi/4.1.6--gcc--12.2.0-cuda-12.2"' in configs
 
 
@@ -909,7 +909,7 @@ def _documented_fields(text: str) -> set[str]:
 def _shipped_config_keys() -> set[str]:
     """Every key the shipped template uses: the top-level keys, those of the cluster block, its default_conf
     and each config entry. The cluster's own name is a value chosen by the user, not a field."""
-    doc = yaml.safe_load((ROOT / "configs" / "leonardo.yaml").read_text())
+    doc = yaml.safe_load((ROOT / "configs" / "clusters.yaml").read_text())
     keys: set[str] = set()
     for name, block in doc.items():
         if not (isinstance(block, dict) and "scheduler" in block):
@@ -991,7 +991,7 @@ def test_the_presets_example_adds_a_config_with_documented_fields_only():
     assert "{nodes}" in entry["name"]
     assert set(entry) <= _documented_fields(text), set(entry) - _documented_fields(text)
     # The name uses the template's `nodes` variable, so the template must define it.
-    assert "nodes" in yaml.safe_load((ROOT / "configs" / "leonardo.yaml").read_text())["variables"]
+    assert "nodes" in yaml.safe_load((ROOT / "configs" / "clusters.yaml").read_text())["variables"]
 
 
 def test_add_your_config_has_one_home():
@@ -1010,10 +1010,10 @@ def test_the_presets_page_has_the_another_cluster_section_and_does_not_edit_the_
     section = _section((DOCS / "presets.md").read_text(), "Another cluster")
     assert 12 <= len(section.splitlines()) <= 40, len(section.splitlines())
     for name in (
-        "configs/leonardo.yaml",
+        "configs/clusters.yaml",
         "site/leonardo.env",
         "site/local.env",
-        ".local/configs.leonardo.yaml",
+        ".local/configs.yaml",
         "SBATCHMAN_CLUSTER_NAME",
         "remotes-config.toml",
         "sacctmgr",
@@ -1025,15 +1025,15 @@ def test_the_presets_page_has_the_another_cluster_section_and_does_not_edit_the_
     # cluster name as a variable, these fail and the section needs rewriting with it.
     script = (ROOT / "install.sh").read_text()
     for line in (
-        'TEMPLATE="$ROOT/configs/leonardo.yaml"',
-        'TARGET="$ROOT/.local/configs.leonardo.yaml"',
+        'TEMPLATE="$ROOT/configs/clusters.yaml"',
+        'TARGET="$ROOT/.local/configs.yaml"',
         '[[ -f "$ROOT/site/leonardo.env" ]] && source "$ROOT/site/leonardo.env"',
         'cluster_name="${SBATCHMAN_CLUSTER_NAME:-leonardo}"',
     ):
         assert line in script, line
     assert "is not read" in section
     # The Leonardo-specific entries the section sends the reader to change are in the shipped template.
-    template = (ROOT / "configs" / "leonardo.yaml").read_text()
+    template = (ROOT / "configs" / "clusters.yaml").read_text()
     for entry in ("CRAB_SYSTEM", "CRAB_IB_DEVICES", "UCX_IB_SL", "NCCL_IB_SL", 'name: "crab_run_{nodes}"'):
         assert entry in template, entry
     for entry in ("CRAB_SYSTEM", "CRAB_IB_DEVICES", "UCX_IB_SL", "NCCL_IB_SL"):

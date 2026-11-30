@@ -20,7 +20,7 @@ from forbidden import forbidden_or_skip
 
 REPO = Path(__file__).resolve().parent.parent
 BENCHMARKS = REPO / "benchmarks"
-TEMPLATE = REPO / "configs" / "leonardo.yaml"
+TEMPLATE = REPO / "configs" / "clusters.yaml"
 
 JOBS_FILES = {
     "blink": ["smoke.yaml", "blink-noise.yaml", "a2a-vs-a2a.yaml", "a2a-vs-incast.yaml"],
@@ -40,7 +40,7 @@ QE_INPUT_OF = {"qe-alone.yaml": "si-scf.in", "qe-noise.yaml": "si-scf.in", "cp-a
 UPF = BENCHMARKS / "qe" / "qe" / "Si.pz-vbc.UPF"
 GET_UPF = BENCHMARKS / "qe" / "qe" / "get-upf.sh"
 
-CONFIGS_PATH = "../../.local/configs.leonardo.yaml"
+CONFIGS_PATH = "../../.local/configs.yaml"
 TOKENS = {"<YOUR_ACCOUNT>", "<SLURM_PARTITION>", "<SLURM_QOS>", "<CRAB_DIR>"}
 # A quoted heredoc (<<'JSON') keeps the text as it is; the QE files use an unquoted one (<<JSON)
 # so the shell expands $SBATCHMAN_WD in the input paths.

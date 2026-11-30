@@ -58,7 +58,7 @@ It ends by printing the paths of `crab` and `sbatchman`.
 | `env.sh` | The environment for your role. | generated |
 | `benchmarks/` | One folder per benchmark: jobs files, parser, plots. | yes |
 | `benchmarks/<benchmark>/SbatchMan/` | The SbatchMan project of the benchmark: records and results. | generated |
-| `configs/` | The template of the SbatchMan configs file (`leonardo.yaml`). | yes |
+| `configs/` | The template of the SbatchMan configs file (`clusters.yaml`). | yes |
 | `site/leonardo.env` | Shared site settings. | no |
 | `site/local.env` | Your site settings. | yes |
 | `templates/` | Commented template of a jobs file and the CRAB config it writes. | no |
@@ -68,7 +68,7 @@ It ends by printing the paths of `crab` and `sbatchman`.
 | `CRAB/` | The CRAB submodule, pinned. | no |
 | `CRAB/.venv/`, `CRAB/wrappers` | The virtual environment and the link to `crab-wrappers/`. | generated |
 | `crab-wrappers/` | The wrappers submodule, pinned. | no, except a shared wrapper that goes to the crab-wrappers repository |
-| `.local/` | The filled configs file, `.local/configs.leonardo.yaml`. | generated |
+| `.local/` | The filled configs file, `.local/configs.yaml`. | generated |
 
 ## Known limits
 
