@@ -73,4 +73,4 @@ The output ends with `passed`. The submodules must be checked out: run `git subm
 
 The submodules point at fixed CRAB, crab-wrappers and SbatchMan versions. Do not change them in a pull request. The maintainer updates them, as [RELEASING.md](RELEASING.md) describes.
 
-The upstream SbatchMan repository has no `LICENSE` file on GitHub, and its metadata says MIT. Ask its authors before a public release that bundles it.
+The upstream SbatchMan repository has no `LICENSE` file on GitHub, and its metadata says MIT.
