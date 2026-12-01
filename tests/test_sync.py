@@ -1046,3 +1046,16 @@ def test_the_install_page_tells_the_laptop_reader_about_the_sync_question():
     assert "--no-sync" in install and "connect.md#send-your-edits-to-the-cluster" in install
     assert len(install.splitlines()) <= 85
 
+
+def test_the_docs_say_what_happens_to_an_existing_block_and_how_to_replace_it():
+    connect = (REPO / "docs" / "connect.md").read_text()
+    for needle in ("left as it is", "--replace-sync", "Replace it? [y/N]", "remotes-config.toml.bak-", "another clone"):
+        assert needle in connect, needle
+    reference = (REPO / "docs" / "reference.md").read_text()
+    assert "| `--replace-sync` |" in reference
+    assert "A block that already has the alias `umbrella` is left as it is." not in reference
+
+
+def test_the_campaigns_page_says_save_stays_off_until_the_jobs_file_has_an_app():
+    campaigns = (REPO / "docs" / "campaigns.md").read_text()
+    assert "stays off until the jobs file has at least one app" in campaigns
