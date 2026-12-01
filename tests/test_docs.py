@@ -455,6 +455,9 @@ def test_no_dashboard_wording_the_ui_dropped():
     stale_words = (
         "Campaign-wide", "Campaign settings", "Campaign name", "Write files", "Write to cluster",
         "Remotes", "Add cluster form", "Install CRAB",
+        # Words of the 1.6.0 pages that the 1.7.0 redesign removed.
+        "Not launched yet", "Discard changes", "What it measures", "How it runs", "Sample tags", "**Benchmark folder**",
+        "**This group**", "Status tab", "Library tab",
     )  # fmt: skip
     for path in _all_docs():
         text = path.read_text()
@@ -532,9 +535,14 @@ def test_the_dashboard_step_says_to_run_crab_web_on_the_laptop_from_the_umbrella
 
 def test_the_dashboard_section_names_the_save_open_next_steps_and_configs_tab():
     section = _section((DOCS / "campaigns.md").read_text(), "In the dashboard")
-    for label in ("Jobs file name", "Save jobs file", "Open…", "Edit configs", "Configs", "+ Add cluster"):
+    for label in (
+        "Jobs file name", "Save jobs file", "Open…", "Edit configs", "Configs", "+ Add cluster", "Sync now",
+        "Jobs file settings", "Shared variables", "Replace for this group", "+ Add variable", "Advanced",
+        "Save configs", "Discard",
+    ):  # fmt: skip
         assert f"**{label}**" in section, label
-    # The three steps the page shows after a save, in order.
+    # The commands the page shows after a save, in order, each with a copy icon.
+    assert "copy icon" in section
     sync = section.index("`sbatchman sync`")
     install = section.index("`./install.sh`")
     dry = section.index("sbatchman launch -f <job>.yaml --dry-run")
@@ -906,7 +914,8 @@ def test_the_wrapper_example_runs(tmp_path):
             wrapper.read_data()
 
 
-DASHBOARD_FIELDS = ("Tag", "SbatchMan config", "Nodes", "Processes per node", "Benchmark folder", "Configs file")
+# The visible labels of the SbatchMan page. The folder field has no visible label (only an aria-label), so the docs name it by its place.
+DASHBOARD_FIELDS = ("Tag", "SbatchMan config", "Nodes", "Processes per node", "Configs file")
 
 
 def test_the_dashboard_section_does_not_repeat_the_key_table():

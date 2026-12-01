@@ -41,7 +41,7 @@ iteration 3 time_us 12.8
 
 `ranks=4` is the toy's own count. You set the number of nodes and ranks per node later, in the [jobs file](campaigns.md#save-the-file). The toy prints from one rank only, as many MPI programs do.
 
-Open `CRAB/local/wrappers/myapp/myapp.py` in an editor, delete everything in it, paste this wrapper and save. For your own application, write the wrapper against a real output.
+Open `CRAB/local/wrappers/myapp/myapp.py` in an editor, delete everything in it, paste this wrapper and save. The **Wrappers** page of the dashboard edits a file of `local/wrappers` too: pick the wrapper, press **Show source**, then **Edit** and **Save**. For your own application, write the wrapper against a real output.
 
 ```python
 from crab.wrappers.base import base
@@ -102,7 +102,7 @@ Skip this when you wrote the wrapper on the cluster. Otherwise run this on the l
 sbatchman sync
 ```
 
-A good result prints `✓ umbrella done`. The sync skips a file that is newer on the cluster and deletes nothing there: edit the wrapper on the laptop and sync again, or edit it only on the cluster. On the cluster, in a shell where you ran `source env.sh`, run `crab wrappers test myapp --strict`: a good result is `1 ok, 0 failed`.
+The dashboard's **Sync now** button runs the same command and says `Synced`. In a terminal, a good result prints `✓ umbrella done`. The sync skips a file that is newer on the cluster and deletes nothing there: edit the wrapper on the laptop and sync again, or edit it only on the cluster. On the cluster, in a shell where you ran `source env.sh`, run `crab wrappers test myapp --strict`: a good result is `1 ok, 0 failed`.
 
 ## Register the binary
 
