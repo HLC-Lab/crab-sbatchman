@@ -24,10 +24,20 @@ TEMPLATE = REPO / "configs" / "clusters.yaml"
 
 JOBS_FILES = {
     "blink": ["smoke.yaml", "blink-noise.yaml", "a2a-vs-a2a.yaml", "a2a-vs-incast.yaml"],
-    "qe": ["qe-alone.yaml", "qe-noise.yaml", "cp-alone.yaml"],
+    "qe": [
+        "qe-alone.yaml",
+        "qe-noise.yaml",
+        "cp-alone.yaml",
+        "qe-scaling.yaml",
+        "qe-vs-incast-sizes.yaml",
+        "qe-vs-a2a.yaml",
+    ],
 }
 JOBS_PATHS = [BENCHMARKS / folder / name for folder, names in JOBS_FILES.items() for name in names]
 QE_PATHS = [BENCHMARKS / "qe" / name for name in JOBS_FILES["qe"]]
+# The dashboard editor holds exactly one experiment per job, so a file it can open may still hold
+# several jobs. qe-vs-incast-sizes.yaml uses one job for its baseline and one for the noise runs.
+EXPECTED_JOBS = {"qe-vs-incast-sizes.yaml": 2}
 READMES = [
     BENCHMARKS / "blink" / "README.md",
     BENCHMARKS / "qe" / "README.md",
@@ -35,7 +45,14 @@ READMES = [
 ]
 QE_INPUTS = [BENCHMARKS / "qe" / "qe" / "si-scf.in", BENCHMARKS / "qe" / "qe" / "si-cp.in"]
 # The input each QE jobs file reads from benchmarks/qe/qe.
-QE_INPUT_OF = {"qe-alone.yaml": "si-scf.in", "qe-noise.yaml": "si-scf.in", "cp-alone.yaml": "si-cp.in"}
+QE_INPUT_OF = {
+    "qe-alone.yaml": "si-scf.in",
+    "qe-noise.yaml": "si-scf.in",
+    "cp-alone.yaml": "si-cp.in",
+    "qe-scaling.yaml": "si-scf.in",
+    "qe-vs-incast-sizes.yaml": "si-scf.in",
+    "qe-vs-a2a.yaml": "si-scf.in",
+}
 # The pseudopotential is downloaded by get-upf.sh and git-ignored: tests must pass without it.
 UPF = BENCHMARKS / "qe" / "qe" / "Si.pz-vbc.UPF"
 GET_UPF = BENCHMARKS / "qe" / "qe" / "get-upf.sh"
@@ -54,6 +71,19 @@ def _load(path: Path) -> dict[str, Any]:
 def _combinations(doc: dict[str, Any]) -> list[dict[str, Any]]:
     """Every assignment of the file's SbatchMan variables (their Cartesian product)."""
     variables = doc["variables"]
+    names = list(variables)
+    return [
+        dict(zip(names, values, strict=True)) for values in itertools.product(*variables.values())
+    ]
+
+
+def _job_combinations(doc: dict[str, Any], job: dict[str, Any]) -> list[dict[str, Any]]:
+    """One job's variable assignments: its own `variables` over the file's, key by key.
+
+    SbatchMan merges them the same way (merged_job_vars in sbatchman/core/launcher.py), and the
+    dashboard writes a group's variables into its job.
+    """
+    variables = {**doc["variables"], **job.get("variables", {})}
     names = list(variables)
     return [
         dict(zip(names, values, strict=True)) for values in itertools.product(*variables.values())
@@ -111,7 +141,7 @@ def test_every_jobs_file_loads_and_points_at_the_filled_configs(path: Path) -> N
 
     assert doc["configs"] == CONFIGS_PATH
     assert doc["variables"]["nodes"]
-    assert len(doc["jobs"]) == 1
+    assert len(doc["jobs"]) == EXPECTED_JOBS.get(path.name, 1)
 
 
 @pytest.mark.parametrize("path", [*JOBS_PATHS, *READMES], ids=lambda p: p.name)
@@ -163,15 +193,18 @@ def test_the_filled_template_is_the_leonardo_cluster_with_both_config_names() ->
 
 @pytest.mark.parametrize("path", QE_PATHS, ids=lambda p: p.name)
 def test_the_qe_files_read_input_and_pseudos_from_this_folder(path: Path) -> None:
-    job = _load(path)["jobs"][0]
+    jobs = _load(path)["jobs"]
     text = path.read_text()
 
-    # The heredoc is unquoted so the shell expands $SBATCHMAN_WD: no other `$` or backtick may be in it.
-    assert "<<JSON\n" in job["preprocess"]
-    assert "<<'JSON'" not in job["preprocess"]
-    assert "$CRAB_ROOT/examples" not in text
-    assert f"$SBATCHMAN_WD/qe/{QE_INPUT_OF[path.name]}" in _heredoc(job)
-    assert not re.search(r"[$`]", _heredoc(job).replace("$SBATCHMAN_WD", ""))
+    for job in jobs:
+        heredoc = _heredoc(job)
+        # The heredoc is unquoted so the shell expands $SBATCHMAN_WD: no other `$` or backtick may
+        # be in it.
+        assert "<<JSON\n" in job["preprocess"]
+        assert "<<'JSON'" not in job["preprocess"]
+        assert "$CRAB_ROOT/examples" not in text
+        assert f"$SBATCHMAN_WD/qe/{QE_INPUT_OF[path.name]}" in heredoc
+        assert not re.search(r"[$`]", heredoc.replace("$SBATCHMAN_WD", ""))
 
 
 @pytest.mark.parametrize("path", JOBS_PATHS, ids=lambda p: p.name)
@@ -182,11 +215,14 @@ def test_every_embedded_config_passes_crab_validation(
     monkeypatch.setenv("CRAB_PATH_WRAPPERS", str(REPO / "crab-wrappers"))
     monkeypatch.setenv("CRAB_ROOT", str(REPO / "CRAB"))
     doc = _load(path)
-    job = doc["jobs"][0]
     qe_dir = BENCHMARKS / "qe"
+    combos = [
+        (job, values) for job in doc["jobs"] for values in _job_combinations(doc, job)
+    ]
     checked = 0
 
-    for values in _combinations(doc):
+    assert combos
+    for job, values in combos:
         text = _heredoc(job)
         for name, value in values.items():
             text = text.replace("{" + name + "}", str(value))
@@ -207,7 +243,7 @@ def test_every_embedded_config_passes_crab_validation(
                     assert Path(app["pseudo_dir"]).is_dir()
         checked += 1
 
-    assert checked == len(_combinations(doc)) >= 1
+    assert checked == len(combos) >= 1
 
 
 def test_no_set_cluster_name_and_no_checkout_example_path() -> None:
@@ -254,14 +290,16 @@ def test_the_qe_input_writes_no_wavefunctions_or_charge_density() -> None:
 
 @pytest.mark.parametrize("path", QE_PATHS, ids=lambda p: p.name)
 def test_the_qe_files_delete_the_run_folders_of_successful_runs(path: Path) -> None:
-    config = json.loads(_heredoc(_load(path)["jobs"][0]).replace("$SBATCHMAN_WD", "/wd"))
+    doc = _load(path)
 
     # CRAB merges global_options and local_options per experiment (a local value wins), then
     # reads retain_files from the merge.
-    assert config["experiments"]
-    for name, experiment in config["experiments"].items():
-        merged = {**config.get("global_options", {}), **experiment.get("local_options", {})}
-        assert merged.get("retain_files") is False, name
+    for job in doc["jobs"]:
+        config = json.loads(_heredoc(job).replace("$SBATCHMAN_WD", "/wd"))
+        assert config["experiments"]
+        for name, experiment in config["experiments"].items():
+            merged = {**config.get("global_options", {}), **experiment.get("local_options", {})}
+            assert merged.get("retain_files") is False, (job["tag"], name)
 
 
 def test_the_qe_gpu_config_asks_for_exclusive_nodes() -> None:
@@ -285,6 +323,30 @@ def test_qe_noise_runs_on_four_nodes_split_evenly_with_few_runs() -> None:
         partitions = experiment["local_options"]["allocation"]["partitions"]
         # 50/50 of 4 nodes: QE gets 2 nodes, so its traffic crosses the network.
         assert partitions == {"victim": {"share": 50}, "aggressor": {"share": 50}}, name
+
+
+def test_the_incast_sizes_file_holds_one_experiment_per_job_for_the_dashboard() -> None:
+    # The dashboard editor holds exactly one experiment per job: one job for the baseline, one for
+    # every aggressor message size, so the file opens and edits there.
+    doc = _load(BENCHMARKS / "qe" / "qe-vs-incast-sizes.yaml")
+    baseline, noise = doc["jobs"]
+
+    assert [baseline["tag"], noise["tag"]] == [
+        "qe-alone-{nodes}n",
+        "qe-incast-{nodes}n-{msgsize}B",
+    ]
+    assert doc["variables"]["nodes"] == [4]
+    assert noise["variables"]["msgsize"] == [65536, 1048576, 4194304]
+    assert "variables" not in baseline
+    configs = [
+        json.loads(_heredoc(job).replace("$SBATCHMAN_WD", "/wd")) for job in doc["jobs"]
+    ]
+    for config in configs:
+        assert list(config["experiments"]) == ["run"]
+        partitions = config["experiments"]["run"]["local_options"]["allocation"]["partitions"]
+        assert partitions == {"victim": {"share": 50}, "aggressor": {"share": 50}}
+    assert list(configs[0]["experiments"]["run"]["apps"]) == ["0"]
+    assert list(configs[1]["experiments"]["run"]["apps"]) == ["0", "1"]
 
 
 @pytest.mark.parametrize(

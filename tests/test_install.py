@@ -537,21 +537,24 @@ def test_check_runs_validate_once_for_a_one_combination_file(tmp_path):
     line_with(check_lines(result), "benchmarks/qe/qe-alone.yaml", "crab validate")
 
 
-def test_shipped_jobs_files_cost_9_validate_runs_by_default_and_29_with_full_check(tmp_path):
+def test_shipped_jobs_files_cost_14_validate_runs_by_default_and_37_with_full_check(tmp_path):
     root = make_umbrella(tmp_path)
     for old in (root / "benchmarks").rglob("*.yaml"):
         old.unlink()
     shipped = sorted((REPO / "benchmarks").glob("*/*.yaml"))
-    assert len(shipped) == 7
+    assert len(shipped) == 10
     for src in shipped:
         _write(root / "benchmarks" / src.parent.name / src.name, src.read_text())
     default = run_install(root, "--account", "TESTACCT")
     assert default.returncode == 0, default.stdout + default.stderr
-    assert len(crab_calls(tmp_path)) == 9  # 2 + 2 for the 12-combination files, 1 each for five
+    # Two combinations for each of the four multi-combination files, 1 each for the other six.
+    assert len(crab_calls(tmp_path)) == 14
     (tmp_path / "crab.log").unlink()
     full = run_install(root, "--account", "TESTACCT", "--full-check")
     assert full.returncode == 0, full.stdout + full.stderr
-    assert len(crab_calls(tmp_path)) == 29
+    # Every combination: 12 + 12, then 3, then the two jobs of qe-vs-incast-sizes (1 + 3), then 1
+    # for each of the other six.
+    assert len(crab_calls(tmp_path)) == 37
 
 
 def test_full_check_validates_every_combination(tmp_path):

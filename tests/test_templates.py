@@ -17,6 +17,8 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 TEMPLATES = REPO / "templates"
 JOBS_TEMPLATE = TEMPLATES / "jobs-template.yaml"
+NOISE_TEMPLATE = TEMPLATES / "jobs-noise-template.yaml"
+TEMPLATE_FILES = [JOBS_TEMPLATE, NOISE_TEMPLATE]
 README = TEMPLATES / "README.md"
 CRAB_BIN = REPO / "CRAB" / ".venv" / "bin" / "crab"
 
@@ -30,8 +32,8 @@ BANNED = re.compile(
 )
 
 
-def _doc() -> dict[str, Any]:
-    return yaml.safe_load(JOBS_TEMPLATE.read_text())
+def _doc(path: Path = JOBS_TEMPLATE) -> dict[str, Any]:
+    return yaml.safe_load(path.read_text())
 
 
 def _key_lines(text: str) -> list[tuple[int, str, str]]:
@@ -52,13 +54,14 @@ def _key_lines(text: str) -> list[tuple[int, str, str]]:
     return found
 
 
-def test_the_template_files_exist() -> None:
-    assert JOBS_TEMPLATE.is_file()
-    assert README.is_file()
+@pytest.mark.parametrize("path", TEMPLATE_FILES, ids=lambda p: p.name)
+def test_the_template_files_exist(path: Path) -> None:
+    assert path.is_file()
 
 
-def test_the_template_is_a_jobs_file_with_configs_variables_and_jobs() -> None:
-    doc = _doc()
+@pytest.mark.parametrize("path", TEMPLATE_FILES, ids=lambda p: p.name)
+def test_the_template_is_a_jobs_file_with_configs_variables_and_jobs(path: Path) -> None:
+    doc = _doc(path)
 
     assert isinstance(doc["configs"], str)
     assert doc["variables"]["nodes"]
@@ -73,8 +76,9 @@ def test_the_template_is_at_most_60_lines() -> None:
     assert len(JOBS_TEMPLATE.read_text().splitlines()) <= 60
 
 
-def test_every_key_line_follows_a_change_comment() -> None:
-    keys = _key_lines(JOBS_TEMPLATE.read_text())
+@pytest.mark.parametrize("path", TEMPLATE_FILES, ids=lambda p: p.name)
+def test_every_key_line_follows_a_change_comment(path: Path) -> None:
+    keys = _key_lines(path.read_text())
 
     assert len(keys) >= 8
     for number, line, previous in keys:
@@ -82,10 +86,11 @@ def test_every_key_line_follows_a_change_comment() -> None:
         assert "Change:" in previous, f"line {number}: the comment has no 'Change:' part"
 
 
-def test_the_embedded_json_passes_crab_validate(tmp_path: Path) -> None:
+@pytest.mark.parametrize("path", TEMPLATE_FILES, ids=lambda p: p.name)
+def test_the_embedded_json_passes_crab_validate(path: Path, tmp_path: Path) -> None:
     if not CRAB_BIN.is_file():
         pytest.skip("CRAB/.venv/bin/crab is not present (run ./install.sh first)")
-    doc = _doc()
+    doc = _doc(path)
     job = doc["jobs"][0]
     match = HEREDOC.search(job["preprocess"])
     assert match
@@ -101,11 +106,11 @@ def test_the_embedded_json_passes_crab_validate(tmp_path: Path) -> None:
         text = match.group(1)
         for name, value in zip(names, values, strict=True):
             text = text.replace("{" + name + "}", str(value))
-        text = text.replace("$SBATCHMAN_WD", str(JOBS_TEMPLATE.parent))
+        text = text.replace("$SBATCHMAN_WD", str(path.parent))
         text = text.replace("$CRAB_ROOT", str(REPO / "CRAB"))
         assert not re.search(r"\{[a-z_]+\}", text)
         checked += 1
-        config = tmp_path / f"config-{checked}.json"
+        config = tmp_path / f"config-{path.stem}-{checked}.json"
         config.write_text(text + "\n")
 
         result = subprocess.run(
@@ -122,10 +127,11 @@ def test_the_embedded_json_passes_crab_validate(tmp_path: Path) -> None:
 
 
 def test_the_readme_has_at_most_20_lines() -> None:
+    assert README.is_file()
     assert len(README.read_text().splitlines()) <= 20
 
 
-@pytest.mark.parametrize("path", [JOBS_TEMPLATE, README], ids=lambda p: p.name)
+@pytest.mark.parametrize("path", [*TEMPLATE_FILES, README], ids=lambda p: p.name)
 def test_the_writing_rules_hold(path: Path) -> None:
     text = path.read_text()
 

@@ -68,7 +68,7 @@ It ends by printing the paths of `crab` and `sbatchman`.
 | `configs/` | The template of the SbatchMan configs file (`clusters.yaml`), one block for each cluster. | yes |
 | `site/leonardo.env` | Shared site settings. | no |
 | `site/local.env` | Your site settings. | yes |
-| `templates/` | Commented template of a jobs file and the CRAB config it writes. | no |
+| `templates/` | Commented templates of jobs files and the CRAB configs they write. | no |
 | `docs/` | The documentation pages. | no |
 | `mkdocs.yml` | The documentation site settings. | no |
 | `tests/` | The checks that keep the installer and the docs true. | no |
