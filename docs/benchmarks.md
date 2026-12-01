@@ -62,7 +62,7 @@ class app(base):
 - `read_data()` returns one entry per iteration line of the output, with a value for every metric and nothing else. It raises when the output is not what you expect, so a bad run fails instead of recording made-up numbers.
 - The generated template also sets `executable` and `keys`. This wrapper leaves both out. Without `executable`, the binary comes from the receipt of [Register the binary](#register-the-binary). Without `keys`, every row holds single values, which is what the toy prints.
 
-[Writing a wrapper](https://github.com/HLC-Lab/CRAB/blob/v1.6.0+sbatchman/docs/extending/wrappers.md#the-contract) holds the full contract, with sweeps over message sizes and correctness checks.
+[Writing a wrapper](https://github.com/HLC-Lab/CRAB/blob/v1.7.0+sbatchman/docs/extending/wrappers.md#the-contract) holds the full contract, with sweeps over message sizes and correctness checks.
 
 ## Test the wrapper
 
@@ -122,7 +122,7 @@ When two apps with different module stacks share one job, the second app inherit
 crab receipts set myapp --binary /path/to/myapp --pre-run "module purge" --pre-run "module load openmpi"
 ```
 
-The symptom of a missing `module purge` is `symbol lookup error` in the app's log. [Apps built with different module stacks](https://github.com/HLC-Lab/CRAB/blob/v1.6.0+sbatchman/docs/using/sbatchman-integration.md#apps-built-with-different-module-stacks) explains the cause.
+The symptom of a missing `module purge` is `symbol lookup error` in the app's log. [Apps built with different module stacks](https://github.com/HLC-Lab/CRAB/blob/v1.7.0+sbatchman/docs/using/sbatchman-integration.md#apps-built-with-different-module-stacks) explains the cause.
 
 ## Check it
 
