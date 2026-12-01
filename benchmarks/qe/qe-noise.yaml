@@ -9,8 +9,10 @@
 #   SBATCH_REQ_SWITCH=1 sbatchman launch -f qe-noise.yaml --dry-run
 #   SBATCH_REQ_SWITCH=1 sbatchman launch -f qe-noise.yaml
 # SbatchMan has no switches setting. It calls plain `sbatch`, which reads `SBATCH_REQ_SWITCH` like
-# `--switches`, so the variable asks Slurm for all 4 nodes under one switch. Slurm may ignore it on a
-# topology without switch tiers: after the job, check the nodes with
+# `--switches`, so the variable asks Slurm for all 4 nodes under one switch. It is a request, and Slurm may
+# ignore it (on a topology without switch tiers, for example). Without it the nodes can be far apart, and the
+# noise may not show: a run without it on 2026-12-01 got far-apart nodes and no measurable slowdown. After the
+# job, check the nodes with
 #   sacct -j <job id> -X -o JobID,NodeList
 # `configs.yaml` defines one SbatchMan config per node count for QE, named crab_qe_<nodes>;
 # its `nodes` list must hold every value of `nodes` below.
@@ -25,13 +27,16 @@
 # (a module install is fine). The QE module on Leonardo is a GPU build, so these jobs use the GPU
 # config (`crab_qe_<nodes>`, 4 GPUs per node). The input (a silicon SCF run) and its pseudopotential
 # are read from the qe/ folder next to this file, see qe/README.md.
-# One QE run takes about 17-19 seconds (measured 2026-11-26), so the file asks for 5 successful runs per
-# experiment (`minruns`, CRAB's default is 10). Estimate: 6 experiments x 5 runs x ~19 s is about 10 minutes
-# plus startup, well inside the 30-minute debug limit. The nodes are exclusive (`exclusive: true` in the
-# `crab_qe_<nodes>` config), so nothing else runs on them.
-# Raise `minruns` for a real study, and `time` in the configs file with it.
-# QE and Blink come from different module stacks: start the `pre_run` hook of the Blink receipt
-# with `module purge`, see "Apps built with different module stacks" in CRAB/docs/using/sbatchman-integration.md.
+# One QE run of the shipped input took 17 to 19 seconds on 2 nodes (2026-11-10), see "How long a run takes" in qe/README.md. The file asks for 5 successful
+# runs per experiment (`minruns`, CRAB's default is 10) and at most 10 runs (`maxruns`, CRAB's default is 20), and
+# gives each experiment 300 seconds (`timeout`, CRAB's default is 1200). Six experiments x 10 runs x 20 s is 20 minutes
+# plus startup, under the 30-minute limit of the configs file. CRAB's defaults (20 runs) could need 6 x 20 x 17 to 19 s,
+# which is 34 to 38 minutes. A failed run counts toward `maxruns`. `timeout` holds one slow experiment to 5 minutes, but six
+# of them would fill the 30 minutes, so look at the run times of the first experiments before you raise `maxruns`.
+# The nodes are exclusive (`exclusive: true` in the `crab_qe_<nodes>` config), so nothing else runs on them.
+# Raise `minruns` and `maxruns` for a real study, and `time` in the configs file with them.
+# QE and Blink come from different module stacks, so the `pre_run` of the Blink receipt needs a clean module
+# environment: "Blink in the same job" in README.md gives the exact lines.
 configs: ../../.local/configs.yaml
 variables:
   nodes:
@@ -54,6 +59,8 @@ jobs:
           "ppn": "4",
           "retain_files": false,
           "minruns": "5",
+          "maxruns": "10",
+          "timeout": "300",
           "name": "qe-noise-{nodes}n"
         },
         "experiments": {

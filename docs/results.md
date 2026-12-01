@@ -54,8 +54,12 @@ The `plots.json` of Blink holds two starter plots, and so does the one of Quantu
 
 - Blink, "Baseline vs noise": the average duration in ms per message size, for baseline and noise.
 - Blink, "Per repetition": the same average for each repetition.
-- Quantum ESPRESSO, "Wall time per run": the wall time of each run, one line per state and job tag.
-- Quantum ESPRESSO, "Average wall time": the average wall time per job tag, baseline against noise.
+- Quantum ESPRESSO, "Wall time per run": the wall time of each run, one line per experiment and job tag.
+- Quantum ESPRESSO, "Average wall time": the average wall time per job tag and experiment kind. The kind is the experiment's name without its repetition prefix (`r1_`, `r2_`): `baseline` and `noise` for `qe-noise.yaml`, `run` for the jobs with one experiment, and your own names otherwise.
+
+The Quantum ESPRESSO plots call an experiment a baseline when its name is `run` or holds `baseline`, such as `r1_baseline` or `f_ppn2_baseline`. Every other experiment is noise. Name your own experiments with that in mind.
+
+A `pw.x` row holds more than the wall time: its CPU time, the number of SCF iterations, whether it converged, the total energy and the wall time of its main phases. The page's plot builder draws them. The two starter plots read only `0_wall_time_seconds`.
 
 Each app has one table: `app_0` for the first app, `app_1` for the second, and so on. Its columns are:
 
@@ -64,6 +68,8 @@ Each app has one table: `app_0` for the first app, `app_1` for the second, and s
 - One column for each variable of the job, named `var_` plus the variable, such as `var_nodes`.
 
 A job appears when its status is `COMPLETED`, `FAILED`, `TIMEOUT` or `CHECK_FAIL`. Running, queued and cancelled jobs do not.
+
+An experiment that failed has no rows, because it wrote no CSV file. A job where every experiment failed is still `COMPLETED`, and it adds nothing to the plots: [Troubleshooting](troubleshooting.md#a-job-is-completed-but-has-no-plot) shows how to read why.
 
 If the fetched jobs have not finished yet, `sbatchman visualize` still starts, but the tables `app_0` and so on do not exist, so the plots of Blink and Quantum ESPRESSO have no data until a job has finished. The umbrella ships no sample results for you to try the plots on: the plots need your own finished jobs. [Run a benchmark](launch.md) starts jobs, and `sbatchman fetch` copies them once they finish.
 

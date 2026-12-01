@@ -133,26 +133,15 @@ rm -rf CRAB/.venv
 ./install.sh
 ```
 
-### "FAIL sbatchman folder"
+### "FAIL sbatchman folder", "FAIL crab in the venv" and "FAIL sbatchman in the venv"
 
 ```text
 FAIL sbatchman folder: pip show sbatchman says 'Editable project location: /path/to/other/sbatchman', expected '/path/to/crab-sbatchman/sbatchman'
 FAIL sbatchman folder: pip show sbatchman failed:
-```
-
-SbatchMan is missing from the environment, or it comes from another folder. The umbrella installs it from its own `sbatchman/` folder. Run the installer again:
-
-```bash
-./install.sh
-```
-
-### "FAIL crab in the venv" and "FAIL sbatchman in the venv"
-
-```text
 FAIL crab in the venv: it resolves to nothing, not CRAB/.venv/bin/crab
 ```
 
-The command is not in `CRAB/.venv/bin`. A command of another install, if there is one, answers instead. Run the installer again:
+SbatchMan is missing from the environment, or it comes from another folder: the umbrella installs it from its own `sbatchman/` folder. Or a command is not in `CRAB/.venv/bin`, and a command of another install, if there is one, answers instead. Run the installer again:
 
 ```bash
 ./install.sh
@@ -240,6 +229,14 @@ Then launch again with `--force`.
 
 `stdout.log` can end with `Experiment run failed: No binary for myapp (app 0). Tried: ...`: the wrapper found no binary ([Wrap and register your benchmark](benchmarks.md#register-the-binary) has the cases). When the receipt was saved with `--allow-missing` and its file does not exist, the text reads `receipt or wrapper default '/opt/myapp/bin/myapp' (does not exist)` where the case with no receipt reads `receipt 'myapp'`. Put the binary at that path, or save the receipt again with the right one. Then launch again with `--force`, because the failed job counts as an existing one.
 
+### "MPI_INIT has failed because at least one MPI process is unreachable from another"
+
+Quantum ESPRESSO aborts at start when it runs under `srun`: the QE module on Leonardo needs `mpirun`. The message is in `logs/run_1/app_0.err` of the experiment, which has no `data_app_0.csv`. The receipt must name `mpirun`: `grep launcher CRAB/local/receipts/qe-v7.json` prints `"launcher_override": "mpirun"` when it does. If the line shows `""` or `"srun"`, set it to `"mpirun"` in that file, or register QE again with `crab setup`, then launch again with `--force`.
+
+### Quantum ESPRESSO stops with an error about the pseudopotential file
+
+The pseudopotential `Si.pz-vbc.UPF` is not in `benchmarks/qe/qe/`. `pw.x` stops at start, the experiment fails and the job is still `COMPLETED`, without data: see [A job is COMPLETED but has no plot](#a-job-is-completed-but-has-no-plot) for where to read the error. Run `benchmarks/qe/qe/get-upf.sh` on the login node, because compute nodes have no internet, then launch again with `--force`.
+
 ## Results
 
 ### `sbatchman visualize` does not start because port 8765 is in use
@@ -271,6 +268,10 @@ sbatchman status
 ```
 
 The command opens a full-screen table and keeps running until you press `q`. It does not return by itself, and it does not wait for the network: an open screen is normal, not a hang. It reads the job records of the folder, and it asks Slurm about jobs that have not ended, which only the cluster can answer. The jobs are in the tabs Ended, Running and Queued. Empty tables mean the folder has no active jobs: press `a` to show archived jobs too.
+
+### A job is COMPLETED but has no plot
+
+`COMPLETED` means the job script ended. CRAB does not fail the job when an experiment fails, so a job where every experiment failed is still `COMPLETED` and leaves no `data_app_*.csv` for the plots. Open `metadata.csv` in the tag folder, `SbatchMan/experiments/<cluster>/<config>/<tag>/`: each row is an experiment, and `failed_runs` equal to `total_runs` with the `status` `FAILED` means it failed. Read `error_app_0.log` in that experiment's folder, then `logs/run_1/app_0.err` for the app's own error.
 
 ### "Parser script not found:"
 

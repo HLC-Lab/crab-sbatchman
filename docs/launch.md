@@ -63,9 +63,10 @@ Then check the receipt:
 
 ```bash
 crab list-benchmarks
+grep launcher CRAB/local/receipts/qe-v7.json
 ```
 
-A good result lists `qe-v7  (module)`. The wizard ends with `All receipt setups have been synchronised successfully`, and its log has a `saved ... (sha256 ok)` line.
+The first command lists the receipts. The second prints the launcher the receipt sets. A good result lists `qe-v7  (module)` and prints a line with `"launcher_override": "mpirun"`. QE needs `mpirun`: the QE module of Leonardo uses an Open MPI that aborts in `MPI_Init` under `srun`. The wizard stores `mpirun` for QE, and so does `crab receipts set` for `qe-v7` when you give no `--launcher`. The QE wrapper also asks for `mpirun`. A `launcher_override` in the receipt or a `"launcher"` option in an experiment wins over the wrapper. The wizard ends with `All receipt setups have been synchronised successfully`, and its log has a `saved ... (sha256 ok)` line.
 
 Launch from the QE folder. `cd` moves into it, because each benchmark folder is one SbatchMan project. `--dry-run` prints the jobs without submitting them. `-f` names the jobs file.
 
@@ -78,7 +79,7 @@ sbatchman launch -f cp-alone.yaml
 
 The dry run prints `Would generate crab_qe_2 / qe-alone-2n` and ends with `This was a dry-run. No job has run.` Like the smoke test's, it also prints `Submitted successfully 1 jobs.`, which is wrong: nothing is submitted. The first dry run also prints ten lines that start with a check mark and end with `saved`, one for each node count of the configs file: that is normal. A real launch prints `Submitted crab_qe_2 / qe-alone-2n`, and the `cp-alone.yaml` launch prints a `Submitted` line for `cp-alone-1n`. Follow the jobs with `sbatchman status`, as in [Follow the jobs](#follow-the-jobs).
 
-QE's input sets `disk_io = 'none'`, so a run leaves no wavefunction files (without it, about 1.6 GB per run). The jobs files also remove the folder of each successful run, and keep the wrapper's output file (`pw.out` or `cp.out`) as an artifact. A failed run keeps its whole folder for debugging.
+QE's input sets `disk_io = 'none'`, so a run leaves no wavefunction files (without it, about 1.6 GB per run). The jobs files also remove the folder of each successful run, and keep the wrapper's output file (`pw.out` or `cp.out`) as an artifact. A failed run keeps its whole folder for debugging. `qe-noise.yaml` runs QE next to Blink and needs more setup: `benchmarks/qe/README.md` has it.
 
 ## Launch the smoke test
 

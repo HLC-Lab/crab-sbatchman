@@ -1,5 +1,7 @@
 ! Quantum ESPRESSO pw.x SCF input: 128-atom silicon supercell (2x2x4 diamond cells of 10.26 bohr), ecutwfc = 60, a 2x2x1 k-point grid.
-! On one Leonardo node with 4 GPUs one run takes about 20 seconds; change the supercell, ecutwfc or the k grid to change the run time.
+! On 2 Leonardo nodes (4 A100 GPUs each, 8 ranks) one run took 17 to 19 seconds with ecutwfc = 60 (2026-11-10), 12.4 s at
+! ecutwfc = 40 (16 SCF iterations) and 11.1 s at ecutwfc = 50 (11 iterations) (2026-12-01): the time follows the number
+! of SCF iterations, not only the cutoff. Change the supercell, ecutwfc or the k grid to change the run time.
 ! disk_io = 'none': pw.x writes no wavefunction or charge-density files, a benchmark needs only the timing.
 &CONTROL
     calculation = 'scf'

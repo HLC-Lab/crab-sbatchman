@@ -174,6 +174,54 @@ def test_the_qe_files_read_input_and_pseudos_from_this_folder(path: Path) -> Non
     assert not re.search(r"[$`]", _heredoc(job).replace("$SBATCHMAN_WD", ""))
 
 
+@pytest.mark.parametrize("name", ["qe-alone.yaml", "qe-noise.yaml"])
+def test_the_qe_jobs_bound_their_runs_so_the_worst_case_fits_the_time_limit(name: str) -> None:
+    doc = _load(BENCHMARKS / "qe" / name)
+    config = json.loads(_heredoc(doc["jobs"][0]).replace("$SBATCHMAN_WD", "/wd"))
+    options = config["global_options"]
+    template = yaml.safe_load(_fill(TEMPLATE.read_text()))
+    hours, minutes, seconds = (int(part) for part in template["leonardo"]["default_conf"]["time"].split(":"))
+
+    assert options["timeout"] == "300"
+    # CRAB's default minruns is 10: the cap may not sit below it.
+    assert int(options.get("minruns", "10")) <= int(options["maxruns"]) < 20
+    # One pw.x run took at most 19 s (2026-11-10): 20 s per run, all experiments, under 25 minutes.
+    assert len(config["experiments"]) * int(options["maxruns"]) * 20 < 25 * 60
+    assert 25 * 60 < hours * 3600 + minutes * 60 + seconds
+
+
+def test_the_module_purge_advice_is_given_once_with_the_module_line_of_register_blink() -> None:
+    readme = (BENCHMARKS / "qe" / "README.md").read_text()
+    pre_run = (
+        '"pre_run": ["module purge", "module load gcc/12.2.0 openmpi/4.1.6--gcc--12.2.0-cuda-12.2 cuda/12.2"]'
+    )
+    register_blink = "module load gcc/12.2.0 openmpi/4.1.6--gcc--12.2.0-cuda-12.2 cuda/12.2 cmake/3.27.9"
+
+    section = readme.split("\n## Blink in the same job\n", 1)[1].split("\n## ", 1)[0]
+    assert pre_run in section
+    # Said in one section of the README, nowhere else.
+    assert "module purge" not in readme.replace(section, "")
+    # Register Blink's line, without the CMake that only the build needs.
+    assert register_blink in (REPO / "docs" / "launch.md").read_text()
+    assert register_blink.removesuffix(" cmake/3.27.9") in pre_run
+    for other in [BENCHMARKS / "qe" / "qe-noise.yaml", BENCHMARKS / "qe" / "qe" / "README.md"]:
+        text = other.read_text()
+        assert "module purge" not in text, other.name
+        assert "gcc openmpi" not in text, other.name
+        assert "Blink in the same job" in text, other.name
+
+
+def test_no_qe_file_keeps_an_old_pw_timing() -> None:
+    for path in (BENCHMARKS / "qe").rglob("*"):
+        if path.is_file() and not path.is_symlink() and path.suffix in {".yaml", ".md", ".in"}:
+            text = path.read_text()
+            assert "17-19 seconds" not in text, path
+            assert "measured 2026-11-26" not in text, path
+    scf = QE_INPUTS[0].read_text()
+    assert "17 to 19 seconds" in scf and "2026-11-10" in scf
+    assert "12.4 s" in scf and "11.1 s" in scf and "2026-12-01" in scf
+
+
 @pytest.mark.parametrize("path", JOBS_PATHS, ids=lambda p: p.name)
 def test_every_embedded_config_passes_crab_validation(
     path: Path, pinned_crab: Any, monkeypatch: pytest.MonkeyPatch
