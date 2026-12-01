@@ -81,6 +81,15 @@ remote = "~/old"
 """
 
 
+# The warning for a sync block that pushes another folder than this clone (stderr, three lines).
+WARNING_OTHER_CLONE = (
+    'install.sh: warning: {config} has a sync block "umbrella" for the cluster leonardo that pushes ANOTHER folder: {old}\n'
+    "install.sh: warning: this clone is {new}; 'sbatchman sync' keeps pushing {old}. The block was left as it is.\n"
+    "install.sh: warning: to replace it with this clone (the file is backed up first), run: "
+    "{new}/install.sh --role laptop --sync-cluster leonardo --sync-remote {remote} --replace-sync\n"
+)
+
+
 def fake_uname(folder: Path, system: str) -> Path:
     """A folder with a `uname` that prints `system`: install.sh asks `uname -s` which rule to use."""
     _write(folder / "uname", f"#!/bin/sh\necho {system}\n", executable=True)
@@ -212,19 +221,176 @@ def test_a_second_run_changes_nothing_and_makes_no_new_backup(tmp_path):
     assert "already" in second.stdout
 
 
-def test_an_umbrella_block_that_exists_is_left_alone_even_when_it_differs(tmp_path):
+def umbrella_block(local: str, remote: str = "~/other", *, excludes: list[str] | None = None) -> str:
+    """The text of one umbrella sync block, as the installer writes it (a hand-written one has other excludes)."""
+    shown = ", ".join(f'"{e}"' for e in (EXCLUDES if excludes is None else excludes))
+    return f'[[clusters.sync_dirs]]\nalias = "umbrella"\nlocal = "{local}"\nremote = "{remote}"\nexcludes = [{shown}]\n'
+
+
+def with_umbrella_block(local: str, *, excludes: list[str] | None = None) -> tuple[str, str]:
+    """MIDDLE with an umbrella block in the leonardo cluster, a neighbour block after it. Returns (text, block)."""
+    block = umbrella_block(local, excludes=excludes)
+    neighbour = '\n  # keep me\n[[clusters.sync_dirs]]\nalias = "docs"\nlocal = "/docs"\nremote = "~/docs"\n'
+    text = MIDDLE.replace('  local = "~/results"\n', '  local = "~/results"\n\n' + block + neighbour)
+    assert text != MIDDLE
+    return text, block
+
+
+def test_an_umbrella_block_of_this_clone_is_left_as_it_is(tmp_path):
     root = make_umbrella(tmp_path)
     config = config_path(tmp_path)
-    text = MIDDLE.replace(
-        '  local = "~/results"\n',
-        '  local = "~/results"\n\n  [[clusters.sync_dirs]]\n  alias = "umbrella"\n  local = "/elsewhere"\n  remote = "~/other"\n',
-    )
+    # A trailing slash, or another spelling of the same folder, is the same folder.
+    text, _ = with_umbrella_block(str(root) + "/")
     _write(config, text)
     result = laptop(root, tmp_path, *SYNC_FLAGS)
     assert result.returncode == 0, result.stderr
     assert config.read_text() == text
     assert backups(tmp_path) == []
-    assert "already" in result.stdout
+    assert "already has a sync block" in result.stdout and "left as it is" in result.stdout
+    assert "warning" not in result.stderr
+
+
+def test_an_umbrella_block_of_another_clone_is_left_alone_with_a_warning_that_names_both_folders(tmp_path):
+    root = make_umbrella(tmp_path)
+    config = config_path(tmp_path)
+    text, _ = with_umbrella_block("/elsewhere")
+    _write(config, text)
+    result = laptop(root, tmp_path, *SYNC_FLAGS)
+    assert result.returncode == 0, result.stderr
+    assert config.read_text() == text
+    assert backups(tmp_path) == []
+    assert "left as it is" not in result.stdout
+    assert WARNING_OTHER_CLONE.format(config=config, old="/elsewhere", new=root, remote="'~/crab-sbatchman'") in result.stderr
+    assert "install.sh finished: role laptop" in result.stdout
+
+
+def test_replace_sync_replaces_that_block_in_place_after_a_backup(tmp_path):
+    root = make_umbrella(tmp_path)
+    config = config_path(tmp_path)
+    # The old block has its own excludes: only the lines of the block change, every other byte stays.
+    text, old_block = with_umbrella_block("/elsewhere", excludes=[".git", "mine"])
+    _write(config, text)
+    result = laptop(root, tmp_path, *SYNC_FLAGS, "--replace-sync")
+    assert result.returncode == 0, result.stderr
+    new_block = umbrella_block(str(root), "~/crab-sbatchman")
+    assert config.read_text() == text.replace(old_block, new_block)
+    doc = parsed(tmp_path)
+    assert [d["alias"] for d in sync_blocks(doc, "leonardo")] == ["umbrella", "docs"]
+    assert sync_blocks(doc, "leonardo")[0] == {"alias": "umbrella", "local": str(root), "remote": "~/crab-sbatchman", "excludes": EXCLUDES}
+    (backup,) = backups(tmp_path)
+    assert backup.read_text() == text
+    assert "replaced the sync block" in result.stdout and str(backup) in result.stdout
+    assert "warning" not in result.stderr
+    # A second run finds this clone's block and changes nothing more.
+    again = laptop(root, tmp_path, *SYNC_FLAGS, "--replace-sync")
+    assert again.returncode == 0, again.stderr
+    assert config.read_text() == text.replace(old_block, new_block)
+    assert backups(tmp_path) == [backup]
+    assert "left as it is" in again.stdout
+
+
+def test_replace_sync_on_the_last_block_of_a_file_without_a_final_newline(tmp_path):
+    root = make_umbrella(tmp_path)
+    config = config_path(tmp_path)
+    head = '[[clusters]]\nname = "leonardo"\nhost = "h.example.org"\nuser = "a"\n\n'
+    old = head + umbrella_block("/elsewhere").rstrip("\n")
+    _write(config, old)
+    result = laptop(root, tmp_path, *SYNC_FLAGS, "--replace-sync")
+    assert result.returncode == 0, result.stderr
+    assert config.read_text() == head + umbrella_block(str(root), "~/crab-sbatchman")
+    (backup,) = backups(tmp_path)
+    assert backup.read_text() == old
+
+
+def test_replace_sync_with_two_umbrella_blocks_that_differ_stops_and_leaves_the_file(tmp_path):
+    root = make_umbrella(tmp_path)
+    config = config_path(tmp_path)
+    text, block = with_umbrella_block("/elsewhere")
+    text = text.replace(block, block + "\n" + umbrella_block("/third"))
+    _write(config, text)
+    result = laptop(root, tmp_path, *SYNC_FLAGS, "--replace-sync")
+    assert result.returncode == 1
+    assert "more than one" in result.stderr
+    assert config.read_text() == text
+    assert backups(tmp_path) == []
+
+
+def test_replace_sync_with_a_dry_run_prints_the_block_and_writes_nothing(tmp_path):
+    root = make_umbrella(tmp_path)
+    config = config_path(tmp_path)
+    text, _ = with_umbrella_block("/elsewhere")
+    _write(config, text)
+    result = laptop(root, tmp_path, *SYNC_FLAGS, "--replace-sync", "--dry-run")
+    assert result.returncode == 0, result.stderr
+    assert "would replace the sync block" in result.stdout
+    assert f'local = "{root}"' in result.stdout
+    assert config.read_text() == text
+    assert backups(tmp_path) == []
+
+
+def test_a_dry_run_without_the_flag_warns_and_asks_nothing(tmp_path):
+    root = make_umbrella(tmp_path)
+    config = config_path(tmp_path)
+    text, _ = with_umbrella_block("/elsewhere")
+    _write(config, text)
+    result = terminal_install(root, tmp_path, [], *SYNC_FLAGS, "--dry-run", timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert "ANOTHER folder" in result.stderr
+    assert "Replace it?" not in result.stdout + result.stderr
+    assert config.read_text() == text
+
+
+def test_replace_sync_is_refused_with_the_cluster_role(tmp_path):
+    root = make_umbrella(tmp_path)
+    result = run_install(root, "--role", "cluster", "--account", "TESTACCT", "--replace-sync", env_extra=env_for(tmp_path))
+    assert result.returncode == 2
+    assert "--replace-sync" in result.stderr and "laptop" in result.stderr
+    assert not (tmp_path / "pip.log").exists()
+
+
+@pytest.mark.parametrize("flags", [["--replace-sync"], ["--no-sync", "--replace-sync"]])
+def test_replace_sync_needs_the_sync_flags_and_not_no_sync(tmp_path, flags):
+    root = make_umbrella(tmp_path)
+    result = laptop(root, tmp_path, *flags)
+    assert result.returncode == 2
+    assert "--replace-sync" in result.stderr or "--no-sync" in result.stderr
+    assert not (tmp_path / "pip.log").exists()
+    assert not config_path(tmp_path).exists()
+
+
+def test_at_a_terminal_a_block_of_another_clone_asks_before_replacing_and_the_default_is_no(tmp_path):
+    root = make_umbrella(tmp_path)
+    config = config_path(tmp_path)
+    text, old_block = with_umbrella_block("/elsewhere")
+    _write(config, text)
+    for answer in ("", "n", "no", "x"):
+        result = terminal_install(root, tmp_path, [answer], *SYNC_FLAGS)
+        assert result.returncode == 0, result.stderr
+        assert "Replace it? [y/N]" in result.stderr
+        assert config.read_text() == text, answer
+    assert backups(tmp_path) == []
+    result = terminal_install(root, tmp_path, ["y"], *SYNC_FLAGS)
+    assert result.returncode == 0, result.stderr
+    assert config.read_text() == text.replace(old_block, umbrella_block(str(root), "~/crab-sbatchman"))
+    (backup,) = backups(tmp_path)
+    assert backup.read_text() == text
+
+
+def test_the_replace_flag_means_no_question_at_a_terminal(tmp_path):
+    root = make_umbrella(tmp_path)
+    text, _ = with_umbrella_block("/elsewhere")
+    _write(config_path(tmp_path), text)
+    result = terminal_install(root, tmp_path, [], *SYNC_FLAGS, "--replace-sync")
+    assert result.returncode == 0, result.stderr
+    assert "Replace it?" not in result.stdout + result.stderr
+    assert sync_blocks(parsed(tmp_path), "leonardo")[0]["local"] == str(root)
+
+
+def test_help_documents_replace_sync():
+    usage = subprocess.run([str(INSTALL), "--help"], capture_output=True, text=True).stdout
+    assert "[--replace-sync]" in usage
+    entry = usage.split("\n  --replace-sync", 1)[1].split("\n  --no-sync", 1)[0]
+    assert "another clone" in entry and "backup" in entry
 
 
 def test_a_broken_insertion_restores_the_file_and_the_run_exits_1(tmp_path):
@@ -879,3 +1045,4 @@ def test_the_install_page_tells_the_laptop_reader_about_the_sync_question():
     install = (REPO / "docs" / "install.md").read_text()
     assert "--no-sync" in install and "connect.md#send-your-edits-to-the-cluster" in install
     assert len(install.splitlines()) <= 85
+
