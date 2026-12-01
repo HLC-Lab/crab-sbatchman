@@ -44,6 +44,37 @@ JOBS = {
     ],
 }
 
+# Real QE experiment names and the state each one has: "" (one experiment, qe-alone), run,
+# r1_baseline and r1_noise (qe-noise), and names a user picks (a_baseline, f_ppn2_baseline).
+QE_STATES = {
+    "": "baseline",
+    "run": "baseline",
+    "r1_baseline": "baseline",
+    "r2_baseline": "baseline",
+    "r3_baseline": "baseline",
+    "a_baseline": "baseline",
+    "f_ppn2_baseline": "baseline",
+    "r1_noise": "noise",
+    "r2_noise": "noise",
+    "r3_noise": "noise",
+    "b_incast_2MiB": "noise",
+    "e_corun_alltoall": "noise",
+    "g_ppn2_incast_2MiB": "noise",
+}
+
+# QE job shapes that are not in JOBS (the tests above count the rows of JOBS), as (folder, tag,
+# config, job id). Each folder is in tests/fixtures/results/leonardo/crab_qe_4:
+# - qe-noise-4n: the six experiments of qe-noise.yaml.
+# - qe-user-4n: experiments a user named, one of them with a second app that has its own CSV.
+# - qe-partial-4n: three experiments failed and left no CSV, one of them has only data_app_1.csv.
+# - qe-failed-4n: every experiment failed.
+SCENARIOS = {
+    "qe-noise": ("qe-noise-4n", "20261201_100001", 1000003),
+    "qe-user": ("qe-user-4n", "20261201_100002", 1000004),
+    "qe-partial": ("qe-partial-4n", "20261201_100003", 1000005),
+    "qe-failed": ("qe-failed-4n", "20261201_100004", 1000006),
+}
+
 
 class RealJob:
     def __init__(self, base: Path, tag: str, config: str, job_id: int, variables: dict) -> None:
@@ -74,11 +105,18 @@ def _sql_type(value: Any) -> str:
     return "TEXT"
 
 
-def _database(folder: str) -> sqlite3.Connection:
+def _jobs(folder: str, scenario: str | None) -> list[tuple[Path, str, str, int, dict]]:
+    if scenario is None:
+        return JOBS[folder]
+    name, timestamp, job_id = SCENARIOS[scenario]
+    return [(RESULTS / "crab_qe_4" / name / timestamp, name, "crab_qe_4", job_id, {"nodes": 4})]
+
+
+def _database(folder: str, scenario: str | None = None) -> sqlite3.Connection:
     """In-memory copy of what `sbatchman visualize` builds: one table per parse key."""
     parse = _parse()
     tables: dict[str, list[dict[str, Any]]] = {}
-    for base, tag, config, job_id, variables in JOBS[folder]:
+    for base, tag, config, job_id, variables in _jobs(folder, scenario):
         for name, rows in (parse(RealJob(base, tag, config, job_id, variables)) or {}).items():
             tables.setdefault(name, []).extend(rows)
     connection = sqlite3.connect(":memory:")
@@ -104,9 +142,34 @@ def _ids(pairs: list[tuple[str, int]]) -> list[str]:
     return [f"{folder}-{i}" for folder, i in pairs]
 
 
-def _run(folder: str, sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
-    cursor = _database(folder).execute(sql)
+def _run(
+    folder: str, sql: str, scenario: str | None = None
+) -> tuple[list[str], list[tuple[Any, ...]]]:
+    cursor = _database(folder, scenario).execute(sql)
     return [column[0] for column in cursor.description], cursor.fetchall()
+
+
+def _dicts(columns: list[str], rows: list[tuple[Any, ...]]) -> list[dict[str, Any]]:
+    return [dict(zip(columns, row, strict=True)) for row in rows]
+
+
+def _seeded(rows: list[tuple[str, str, float]]) -> sqlite3.Connection:
+    """An app_0 table with the columns the QE plots read; one (tag, experiment, wall time) per row."""
+    connection = sqlite3.connect(":memory:")
+    connection.execute(
+        "CREATE TABLE app_0 (run_id INTEGER, msg_size INTEGER, "
+        '"0_wall_time_seconds" REAL, tag TEXT, experiment TEXT)'
+    )
+    connection.executemany(
+        "INSERT INTO app_0 VALUES (?, 0, ?, ?, ?)",
+        [(i + 1, wall, tag, experiment) for i, (tag, experiment, wall) in enumerate(rows)],
+    )
+    return connection
+
+
+def _seeded_tab(index: int, rows: list[tuple[str, str, float]]) -> list[dict[str, Any]]:
+    cursor = _seeded(rows).execute(_workspace("qe")["tabs"][index]["sql"])
+    return _dicts([column[0] for column in cursor.description], cursor.fetchall())
 
 
 @pytest.mark.parametrize("folder", list(JOBS))
@@ -181,10 +244,122 @@ def test_state_expression_labels_qe_alone_as_baseline() -> None:
     assert states == {"baseline"}
 
 
-@pytest.mark.parametrize("folder", list(JOBS))
-def test_every_tab_uses_the_state_expression(folder: str) -> None:
-    for tab in _workspace(folder)["tabs"]:
+def test_every_blink_tab_uses_the_state_expression() -> None:
+    for tab in _workspace("blink")["tabs"]:
         assert STATE_CASE in tab["sql"], tab["label"]
+
+
+def test_every_qe_tab_has_a_state_column() -> None:
+    for tab in _workspace("qe")["tabs"]:
+        columns, _ = _run("qe", tab["sql"])
+        assert "state" in columns, tab["label"]
+        assert "state" in tab["group"] or "kind" in tab["group"], tab["label"]
+
+
+def test_the_qe_state_is_baseline_for_run_and_any_name_with_baseline_else_noise() -> None:
+    wall = _seeded_tab(0, [("job", name, 10.0) for name in QE_STATES])
+
+    # a job with one experiment has experiment "" (the parser): the plot calls it "run"
+    assert {row["experiment_name"]: row["state"] for row in wall} == {
+        (name or "run"): state for name, state in QE_STATES.items()
+    }
+
+
+@pytest.mark.parametrize(
+    ("scenario", "experiments"),
+    [
+        ("qe-noise", ["r1_baseline", "r1_noise", "r2_baseline", "r2_noise", "r3_baseline", "r3_noise"]),
+        (
+            "qe-user",
+            ["a_baseline", "b_incast_2MiB", "e_corun_alltoall", "f_ppn2_baseline", "g_ppn2_incast_2MiB"],
+        ),
+        ("qe-partial", ["f_ppn2_baseline"]),
+    ],
+)
+def test_the_qe_wall_time_tab_classifies_each_experiment_of_a_real_job(
+    scenario: str, experiments: list[str]
+) -> None:
+    tab = _workspace("qe")["tabs"][0]
+
+    columns, rows = _run("qe", tab["sql"], scenario)
+
+    seen = {row["experiment_name"]: row["state"] for row in _dicts(columns, rows)}
+    assert sorted(seen) == sorted(experiments)
+    assert seen == {name: QE_STATES[name] for name in experiments}
+
+
+def test_the_qe_average_tab_keeps_a_users_variants_apart_and_merges_repetitions() -> None:
+    rows = [
+        ("job", "f_ppn2_baseline", 10.0),
+        ("job", "a_baseline", 20.0),
+        ("job", "r1_baseline", 30.0),
+        ("job", "r2_baseline", 50.0),
+        ("job", "r1_noise", 60.0),
+        ("job", "r2_noise", 80.0),
+        ("other", "r1_baseline", 1.0),
+    ]
+
+    averages = {
+        (row["tag"], row["kind"]): (row["state"], row["avg_wall_time_s"])
+        for row in _seeded_tab(1, rows)
+    }
+
+    assert averages == {
+        ("job", "f_ppn2_baseline"): ("baseline", 10.0),
+        ("job", "a_baseline"): ("baseline", 20.0),
+        ("job", "baseline"): ("baseline", 40.0),
+        ("job", "noise"): ("noise", 70.0),
+        ("other", "baseline"): ("baseline", 1.0),
+    }
+
+
+def test_the_qe_average_tab_of_a_qe_noise_job_has_one_baseline_and_one_noise_bar() -> None:
+    tab = _workspace("qe")["tabs"][1]
+
+    columns, rows = _run("qe", tab["sql"], "qe-noise")
+
+    result = _dicts(columns, rows)
+    assert {(row["tag"], row["state"]) for row in result} == {
+        ("qe-noise-4n", "baseline"),
+        ("qe-noise-4n", "noise"),
+    }
+    assert len(result) == 2
+
+
+@pytest.mark.parametrize("scenario", ["qe-noise", "qe-user", "qe-partial"])
+@pytest.mark.parametrize("index", [0, 1])
+def test_the_qe_tabs_run_on_every_job_shape_and_plot_the_wall_time(scenario: str, index: int) -> None:
+    tab = _workspace("qe")["tabs"][index]
+
+    columns, rows = _run("qe", tab["sql"], scenario)
+
+    assert rows
+    for name in tab["y"]:
+        assert all(isinstance(row[columns.index(name)], float) for row in rows)
+    named = [tab["x"], *tab["y"], *tab["group"]]
+    assert [name for name in named if name not in columns] == []
+
+
+def test_the_parser_keeps_an_experiment_that_has_only_data_app_1() -> None:
+    name, timestamp, job_id = SCENARIOS["qe-partial"]
+    base = RESULTS / "crab_qe_4" / name / timestamp
+
+    tables = _parse()(RealJob(base, name, "crab_qe_4", job_id, {"nodes": 4}))
+
+    assert {row["experiment"] for row in tables["app_0"]} == {"f_ppn2_baseline"}
+    assert {row["experiment"] for row in tables["app_1"]} == {"e_corun_alltoall"}
+    assert "1_Avg-Duration_s" in tables["app_1"][0]
+
+
+def test_the_parser_returns_nothing_for_a_job_whose_experiments_all_failed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    name, timestamp, job_id = SCENARIOS["qe-failed"]
+    base = RESULTS / "crab_qe_4" / name / timestamp
+
+    assert _parse()(RealJob(base, name, "crab_qe_4", job_id, {"nodes": 4})) is None
+    assert capsys.readouterr().err == ""
+    assert _database("qe", "qe-failed").execute("SELECT name FROM sqlite_master").fetchall() == []
 
 
 def test_blink_baseline_vs_noise_tab_gives_both_states_in_milliseconds() -> None:
