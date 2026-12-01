@@ -1020,6 +1020,66 @@ def test_a_jobs_file_without_an_embedded_config_fails_naming_the_file(tmp_path):
     assert len(failed) == 1 and "benchmarks/blink/smoke.yaml" in failed[0], failed
 
 
+# SbatchMan merges a job's own `variables:` over the top-level ones, key by key
+# (merged_job_vars in sbatchman/src/sbatchman/core/launcher.py). The dashboard writes its
+# "This group" variables there; tests/fixtures/jobs-job-level-variables.yaml is such a file.
+def validated_configs(tmp_path: Path, stem: str) -> list[dict]:
+    return [
+        json.loads(p.read_text()) for p in sorted((tmp_path / "validated").iterdir()) if stem in p.name
+    ]
+
+
+def test_job_level_variables_in_a_dashboard_shaped_jobs_file_pass_the_check(tmp_path):
+    root = make_umbrella(tmp_path)
+    fixture = Path(__file__).parent / "fixtures" / "jobs-job-level-variables.yaml"
+    _write(root / "benchmarks" / "qe" / "qe-alone.yaml", fixture.read_text())
+    result = run_install(root, "--role", "laptop")
+    assert result.returncode == 0, result.stdout + result.stderr
+    line = line_with(check_lines(result), "benchmarks/qe/qe-alone.yaml", "crab validate")
+    assert line.startswith("OK ") and "2 config(s)" in line
+    configs = validated_configs(tmp_path, "qe-alone")
+    assert sorted(c["global_options"]["numnodes"] for c in configs) == ["2", "4"]
+
+
+def test_a_job_level_variable_overrides_the_top_level_one_of_the_same_name(tmp_path):
+    root = make_umbrella(tmp_path)
+    text = JOBS_FILE.replace(
+        "    tag: t-{nodes}\n", "    tag: t-{nodes}\n    variables:\n      nodes:\n        - 8\n"
+    )
+    _write(root / "benchmarks" / "qe" / "qe-alone.yaml", text)
+    result = run_install(root, "--role", "laptop")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [c["nodes"] for c in validated_configs(tmp_path, "qe-alone")] == ["8"]
+
+
+def test_a_variable_that_is_defined_nowhere_still_fails_the_check(tmp_path):
+    root = make_umbrella(tmp_path)
+    _write(
+        root / "benchmarks" / "qe" / "qe-alone.yaml",
+        JOBS_FILE.replace('{"nodes": "{nodes}"', '{"nodes": "{nodes}", "size": "{size}"'),
+    )
+    result = run_install(root, "--role", "laptop")
+    assert result.returncode == 1
+    failed = [ln for ln in check_lines(result) if ln.startswith("FAIL ")]
+    assert len(failed) == 1 and "benchmarks/qe/qe-alone.yaml" in failed[0], failed
+    assert "unfilled variable {size}" in failed[0]
+
+
+def test_a_job_level_variable_of_another_job_does_not_fill_this_one(tmp_path):
+    root = make_umbrella(tmp_path)
+    other = (
+        "  - config: other\n    tag: o\n    variables:\n      size:\n        - 1\n"
+        "    preprocess: |\n      cat > x <<JSON\n      {\"size\": \"{size}\"}\n      JSON\n"
+        "    command: true\n"
+    )
+    text = JOBS_FILE.replace('{"nodes": "{nodes}"', '{"nodes": "{nodes}", "size": "{size}"') + other
+    _write(root / "benchmarks" / "qe" / "qe-alone.yaml", text)
+    result = run_install(root, "--role", "laptop")
+    assert result.returncode == 1
+    failed = [ln for ln in check_lines(result) if ln.startswith("FAIL ")]
+    assert len(failed) == 1 and "unfilled variable {size}" in failed[0], failed
+
+
 def test_missing_smoke_file_fails_the_dry_run_launch_check(tmp_path):
     root = make_umbrella(tmp_path)
     (root / "benchmarks" / "blink" / "smoke.yaml").unlink()

@@ -989,8 +989,7 @@ except (OSError, yaml.YAMLError) as error:
     sys.exit(f"cannot read it as YAML: {error}")
 if not isinstance(doc, dict) or not isinstance(doc.get("jobs"), list) or not doc["jobs"]:
     sys.exit("it has no 'jobs' list")
-variables = doc.get("variables") or {}
-names = list(variables)
+top_variables = doc.get("variables") or {}
 heredoc = re.compile(r"<<'?JSON'?\n(.*?)\nJSON\n", re.DOTALL)
 count = 0
 for job in doc["jobs"]:
@@ -998,6 +997,14 @@ for job in doc["jobs"]:
     match = heredoc.search(str(preprocess))
     if not match:
         sys.exit("a job has no config.json heredoc (<<JSON ... JSON) in its preprocess")
+    # A job's own `variables:` (the dashboard's "This group") override the top-level ones key by
+    # key, the same rule as SbatchMan's: merged_job_vars = {**global, **job} in
+    # sbatchman/src/sbatchman/core/launcher.py (line 796).
+    variables = {**top_variables, **(job.get("variables") or {})}
+    names = list(variables)
+    for name in names:
+        if not isinstance(variables[name], list):
+            variables[name] = [variables[name]]
     for values in itertools.product(*(variables[name] for name in names)):
         text = match.group(1)
         for name, value in zip(names, values):
