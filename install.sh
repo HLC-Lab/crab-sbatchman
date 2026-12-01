@@ -9,7 +9,7 @@ usage() {
 Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
                     [--skip-account-check] [--no-check] [--full-check] [--dry-run]
                     [--offline] [--sync-cluster NAME --sync-remote PATH [--sync-host HOST]
-                    [--sync-user USER] [--sync-port N] | --no-sync] [-h|--help]
+                    [--sync-user USER] [--sync-port N] [--replace-sync] | --no-sync] [-h|--help]
 
   --role ROLE      cluster (default): CRAB, SbatchMan and the configs file.
                    laptop: CRAB with the web dashboard and SbatchMan with its plots and its
@@ -55,6 +55,13 @@ Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
   --sync-host HOST      the login address, for a cluster block that does not exist yet.
   --sync-user USER      the user name there, for a cluster block that does not exist yet.
   --sync-port N         the ssh port (default 22), for a cluster block that does not exist yet.
+  --replace-sync        with --sync-cluster: when the file already has an "umbrella" sync block for
+                        that cluster that pushes another clone of the umbrella, replace it with one for
+                        this clone. Only that block changes, in place, after a backup of the file next
+                        to it (remotes-config.toml.bak-YYYYMMDD-HHMMSS). Without the flag such a block is
+                        left as it is, with a warning that names both folders and the command that
+                        replaces it; at a terminal the installer also asks "Replace it? [y/N]". A block
+                        for this same folder is always left as it is.
   --no-sync             write no sync block (and do not ask).
   Without --sync-cluster and --no-sync, a laptop install asks first (Enter means yes) and then
   for the cluster name (default leonardo), its address, your user name, the ssh port and the
@@ -82,6 +89,7 @@ SYNC_HOST=""
 SYNC_USER=""
 SYNC_PORT=""
 SYNC_REMOTE=""
+REPLACE_SYNC=0
 NO_SYNC=0
 SYNC_FIRST_FLAG=""
 
@@ -137,6 +145,11 @@ while [[ $# -gt 0 ]]; do
                 --sync-remote) SYNC_REMOTE="$2" ;;
             esac
             shift 2
+            ;;
+        --replace-sync)
+            [[ -n "$SYNC_FIRST_FLAG" ]] || SYNC_FIRST_FLAG="--replace-sync"
+            REPLACE_SYNC=1
+            shift
             ;;
         --no-sync)
             [[ -n "$SYNC_FIRST_FLAG" ]] || SYNC_FIRST_FLAG="--no-sync"
@@ -198,12 +211,12 @@ if [[ -n "$SYNC_FIRST_FLAG" ]]; then
         echo "install.sh: $SYNC_FIRST_FLAG is for the laptop role (the cluster role writes no sync block)" >&2
         exit 2
     fi
-    if [[ $NO_SYNC -eq 1 && ( $SYNC_CLUSTER_GIVEN -eq 1 || -n "$SYNC_HOST$SYNC_USER$SYNC_PORT$SYNC_REMOTE" ) ]]; then
+    if [[ $NO_SYNC -eq 1 && ( $SYNC_CLUSTER_GIVEN -eq 1 || $REPLACE_SYNC -eq 1 || -n "$SYNC_HOST$SYNC_USER$SYNC_PORT$SYNC_REMOTE" ) ]]; then
         echo "install.sh: --no-sync cannot be combined with the other --sync-* flags" >&2
         exit 2
     fi
     if [[ $NO_SYNC -eq 0 && $SYNC_CLUSTER_GIVEN -eq 0 ]]; then
-        echo "install.sh: --sync-host, --sync-user, --sync-port and --sync-remote need --sync-cluster NAME" >&2
+        echo "install.sh: --sync-host, --sync-user, --sync-port, --sync-remote and --replace-sync need --sync-cluster NAME" >&2
         exit 2
     fi
     if [[ $SYNC_CLUSTER_GIVEN -eq 1 ]]; then
@@ -587,18 +600,22 @@ fi
 SYNC_FAILED=0
 IFS= read -r -d '' SYNC_PY <<'PY' || true
 import copy
+import os
 import re
+import shlex
 import shutil
 import sys
 import time
 import tomllib
 from pathlib import Path
 
-mode, config_dir, cluster, host, user, port, remote, local, dry = sys.argv[1:10]
+mode, config_dir, cluster, host, user, port, remote, local, dry, replace = sys.argv[1:11]
 dry = dry == "1"
+replace = replace == "1"
 EXCLUDES = [".git", "CRAB/.venv", ".local", "CRAB/local/receipts", "benchmarks/*/SbatchMan", "env.sh", "site/local.env", ".wheelhouse", "__pycache__", "*.egg-info"]
 ALIAS = "umbrella"
 CLUSTER_HEADER = re.compile(r'^\s*\[\[\s*clusters\s*\]\]\s*(#.*)?$')
+SYNC_HEADER = re.compile(r'^\s*\[\[\s*clusters\s*\.\s*sync_dirs\s*\]\]\s*(#.*)?$')
 ANY_HEADER = re.compile(r'^\s*\[\[?\s*([A-Za-z0-9_.\- "]+?)\s*\]\]?\s*(#.*)?$')
 config = Path(config_dir) / "remotes-config.toml"
 
@@ -612,6 +629,13 @@ def quote(value):
     if any(ord(c) < 32 or ord(c) == 127 for c in value):
         fail("a value holds a control character")
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def same_folder(a, b):
+    """True when two folder names are the same place: ~ expanded, symlinks resolved, a trailing / ignored."""
+    if not isinstance(a, str) or not isinstance(b, str) or not a or not b:
+        return False
+    return os.path.realpath(os.path.expanduser(a)) == os.path.realpath(os.path.expanduser(b))
 
 
 def parse(text):
@@ -649,10 +673,25 @@ if mode == "probe":
     print("yes" if matches else "no")
     sys.exit(0)
 
-for i in matches:
-    if any(isinstance(d, dict) and d.get("alias") == ALIAS for d in clusters[i].get("sync_dirs", [])):
-        print(f'install.sh: note: {config} already has a sync block "{ALIAS}" for the cluster {cluster}; left as it is')
-        sys.exit(0)
+# The umbrella blocks of the cluster: (index of the cluster block, index in its sync_dirs, the block).
+existing = [
+    (i, j, d)
+    for i in matches
+    for j, d in enumerate(clusters[i].get("sync_dirs", []))
+    if isinstance(d, dict) and d.get("alias") == ALIAS
+]
+if any(same_folder(d.get("local"), local) for _, _, d in existing):
+    print(f'install.sh: note: {config} already has a sync block "{ALIAS}" for the cluster {cluster}; left as it is')
+    sys.exit(0)
+if existing and not replace:
+    old_local = existing[0][2].get("local", "(none)")
+    command = f"{shlex.quote(local + '/install.sh')} --role laptop --sync-cluster {shlex.quote(cluster)} --sync-remote {shlex.quote(remote)} --replace-sync"
+    print(f'install.sh: warning: {config} has a sync block "{ALIAS}" for the cluster {cluster} that pushes ANOTHER folder: {old_local}', file=sys.stderr)
+    print(f"install.sh: warning: this clone is {local}; 'sbatchman sync' keeps pushing {old_local}. The block was left as it is.", file=sys.stderr)
+    print(f"install.sh: warning: to replace it with this clone (the file is backed up first), run: {command}", file=sys.stderr)
+    sys.exit(3)
+if len(existing) > 1:
+    fail(f"{config} has more than one sync block \"{ALIAS}\" for the cluster {cluster}, so the one to replace is not clear. Edit the file by hand, see docs/connect.md")
 
 block = sync_block()
 if matches:
@@ -662,27 +701,55 @@ if matches:
     headers = [n for n, line in enumerate(lines) if CLUSTER_HEADER.match(line.rstrip("\r\n"))]
     if len(headers) != len(clusters):
         fail(f"cannot place the block with certainty in {config} (an inline clusters list, or a [[clusters]] line inside a string). Add it by hand, see docs/connect.md")
-    start = headers[matches[0]]
-    end = len(lines)
-    for n in range(start + 1, len(lines)):
-        found = ANY_HEADER.match(lines[n].rstrip("\r\n"))
-        if found and not found.group(1).replace(" ", "").startswith("clusters."):
-            end = n
-            break
-    last = start
-    for n in range(start, end):
-        stripped = lines[n].strip()
-        if stripped and not stripped.startswith("#"):
-            last = n
-    if not lines[last].endswith("\n"):
-        lines[last] += "\n"
-    tail = lines[last + 1:]
-    new = "".join(lines[: last + 1]) + "\n" + block + ("\n" if tail and tail[0].strip() else "") + "".join(tail)
+    new_entry = {"alias": ALIAS, "local": local, "remote": remote, "excludes": EXCLUDES}
     expected = copy.deepcopy(doc)
-    expected["clusters"][matches[0]].setdefault("sync_dirs", []).append(
-        {"alias": ALIAS, "local": local, "remote": remote, "excludes": EXCLUDES}
-    )
-    where = f"to the cluster {cluster} in {config}"
+    if existing:
+        # Replace the block in place: from its [[clusters.sync_dirs]] line to its last content line.
+        i, j, _ = existing[0]
+        sync_headers = []
+        owner = -1
+        for n, line in enumerate(lines):
+            bare = line.rstrip("\r\n")
+            if CLUSTER_HEADER.match(bare):
+                owner += 1
+            elif SYNC_HEADER.match(bare):
+                sync_headers.append((owner, n))
+        if len(sync_headers) != sum(len(c.get("sync_dirs", [])) for c in clusters):
+            fail(f"cannot place the block with certainty in {config} (an inline sync_dirs list, or a [[clusters.sync_dirs]] line inside a string). Edit the file by hand, see docs/connect.md")
+        start = [n for owner_index, n in sync_headers if owner_index == i][j]
+        end = len(lines)
+        for n in range(start + 1, len(lines)):
+            found = ANY_HEADER.match(lines[n].rstrip("\r\n"))
+            if found:
+                end = n
+                break
+        last = start
+        for n in range(start, end):
+            stripped = lines[n].strip()
+            if stripped and not stripped.startswith("#"):
+                last = n
+        new = "".join(lines[:start]) + block + "".join(lines[last + 1:])
+        expected["clusters"][i]["sync_dirs"][j] = new_entry
+        where = f"of the cluster {cluster} in {config}"
+    else:
+        start = headers[matches[0]]
+        end = len(lines)
+        for n in range(start + 1, len(lines)):
+            found = ANY_HEADER.match(lines[n].rstrip("\r\n"))
+            if found and not found.group(1).replace(" ", "").startswith("clusters."):
+                end = n
+                break
+        last = start
+        for n in range(start, end):
+            stripped = lines[n].strip()
+            if stripped and not stripped.startswith("#"):
+                last = n
+        if not lines[last].endswith("\n"):
+            lines[last] += "\n"
+        tail = lines[last + 1:]
+        new = "".join(lines[: last + 1]) + "\n" + block + ("\n" if tail and tail[0].strip() else "") + "".join(tail)
+        expected["clusters"][matches[0]].setdefault("sync_dirs", []).append(new_entry)
+        where = f"to the cluster {cluster} in {config}"
 else:
     if not host or not user:
         fail(f"{config} has no block for the cluster {cluster}: pass --sync-host and --sync-user to create it")
@@ -709,8 +776,9 @@ else:
         new += ("\n" if new.strip() else "") + cluster_text
     where = f"as a new block for the cluster {cluster} in {config}"
 
+verb = "replace" if existing else "add"
 if dry:
-    print(f"+ would add the sync block {where}:")
+    print(f"+ would {verb} the sync block {where}:")
     print(block, end="")
     sys.exit(0)
 
@@ -749,7 +817,7 @@ if problem:
         print(f"install.sh: could not restore {config} ({error}); the copy is {backup}", file=sys.stderr)
     extra = f" The old file is back; a copy is also in {backup}." if restored else ""
     fail(f"{problem}.{extra}")
-print(f"install.sh: added the sync block {where}" + (f" (backup: {backup})" if backup else ""))
+print(f"install.sh: {'replaced' if existing else 'added'} the sync block {where}" + (f" (backup: {backup})" if backup else ""))
 print(block, end="")
 PY
 
@@ -782,14 +850,33 @@ sync_config_dir() {
 # write_sync_block: runs the embedded Python with the SYNC_* variables. Its own message says why a
 # write failed.
 write_sync_block() {
-    local dir
+    local dir rc=0 answer
     dir="$(sync_config_dir)" || return 1
-    python3 -I -c "$SYNC_PY" write "$dir" "$SYNC_CLUSTER" "$SYNC_HOST" "$SYNC_USER" "$SYNC_PORT" "$SYNC_REMOTE" "$ROOT" "$DRY_RUN"
+    python3 -I -c "$SYNC_PY" write "$dir" "$SYNC_CLUSTER" "$SYNC_HOST" "$SYNC_USER" "$SYNC_PORT" "$SYNC_REMOTE" "$ROOT" "$DRY_RUN" "$REPLACE_SYNC" || rc=$?
+    # Exit status 3: the file has a block that pushes another clone, and it is left as it is (the
+    # warning is printed). A person at a terminal can still say yes; a script, a pipe or a dry run is
+    # not asked and goes on.
+    if [[ $rc -eq 3 ]]; then
+        if [[ $DRY_RUN -eq 0 && -t 0 && -t 2 ]]; then
+            read -r -p "$REPLACE_PROMPT" answer || answer=n
+            case "$answer" in
+                [Yy] | [Yy][Ee][Ss])
+                    python3 -I -c "$SYNC_PY" write "$dir" "$SYNC_CLUSTER" "$SYNC_HOST" "$SYNC_USER" "$SYNC_PORT" "$SYNC_REMOTE" "$ROOT" "$DRY_RUN" 1
+                    return $?
+                    ;;
+            esac
+        fi
+        return 0
+    fi
+    return "$rc"
 }
 
 # The question a person at a terminal gets (default yes, Enter accepts). The text sits in one
 # variable so a test can find it.
 SYNC_PROMPT="Add a sync block for the umbrella to remotes-config.toml, so 'sbatchman sync' can push your edits to the cluster? [Y/n] "
+
+# The question for a sync block that pushes another clone (default no).
+REPLACE_PROMPT="Replace it? [y/N] "
 
 # sync_ask: the answers fill the same SYNC_* variables as the flags. An empty or invalid answer, or
 # a no, writes nothing and says so.
@@ -812,7 +899,7 @@ sync_ask() {
     SYNC_CLUSTER="$name"
     # A cluster block that is already in the file keeps its host, user and port: they are not asked again.
     if [[ -n "${HOME:-}" ]] && value="$(sync_config_dir)"; then
-        known="$(python3 -I -c "$SYNC_PY" probe "$value" "$SYNC_CLUSTER" "" "" "" "" "$ROOT" 0 2>/dev/null)" || known="no"
+        known="$(python3 -I -c "$SYNC_PY" probe "$value" "$SYNC_CLUSTER" "" "" "" "" "$ROOT" 0 0 2>/dev/null)" || known="no"
     fi
     if [[ "$known" != yes ]]; then
         read -r -p "Login address of the cluster (the host you ssh to): " SYNC_HOST || SYNC_HOST=""
@@ -902,8 +989,7 @@ except (OSError, yaml.YAMLError) as error:
     sys.exit(f"cannot read it as YAML: {error}")
 if not isinstance(doc, dict) or not isinstance(doc.get("jobs"), list) or not doc["jobs"]:
     sys.exit("it has no 'jobs' list")
-variables = doc.get("variables") or {}
-names = list(variables)
+top_variables = doc.get("variables") or {}
 heredoc = re.compile(r"<<'?JSON'?\n(.*?)\nJSON\n", re.DOTALL)
 count = 0
 for job in doc["jobs"]:
@@ -911,6 +997,14 @@ for job in doc["jobs"]:
     match = heredoc.search(str(preprocess))
     if not match:
         sys.exit("a job has no config.json heredoc (<<JSON ... JSON) in its preprocess")
+    # A job's own `variables:` (the dashboard's "This group") override the top-level ones key by
+    # key, the same rule as SbatchMan's: merged_job_vars = {**global, **job} in
+    # sbatchman/src/sbatchman/core/launcher.py (line 796).
+    variables = {**top_variables, **(job.get("variables") or {})}
+    names = list(variables)
+    for name in names:
+        if not isinstance(variables[name], list):
+            variables[name] = [variables[name]]
     for values in itertools.product(*(variables[name] for name in names)):
         text = match.group(1)
         for name, value in zip(names, values):

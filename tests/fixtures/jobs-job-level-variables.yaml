@@ -1,0 +1,34 @@
+configs: ../../.local/configs.yaml
+jobs:
+  - config: crab_run_{nodes}
+    tag: lc_{nodes}
+    variables:
+      nodes:
+        - 2
+        - 4
+    preprocess: |
+      mkdir -p "$SBATCHMAN_JOB_DIR"
+      cat > "$SBATCHMAN_JOB_DIR/config.json" <<'JSON'
+      {
+        "schema_version": 2,
+        "global_options": {
+          "numnodes": "{nodes}",
+          "ppn": "1",
+          "name": "lc_{nodes}"
+        },
+        "experiments": {
+          "run": {
+            "apps": {
+              "0": {
+                "path": "blink/allreduce/allreduce_b.py",
+                "args": "",
+                "collect": true,
+                "start": "0",
+                "end": ""
+              }
+            }
+          }
+        }
+      }
+      JSON
+    command: crab worker --workdir "$SBATCHMAN_JOB_DIR"

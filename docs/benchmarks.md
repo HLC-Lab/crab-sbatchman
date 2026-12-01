@@ -41,7 +41,7 @@ iteration 3 time_us 12.8
 
 `ranks=4` is the toy's own count. You set the number of nodes and ranks per node later, in the [jobs file](campaigns.md#save-the-file). The toy prints from one rank only, as many MPI programs do.
 
-Open `CRAB/local/wrappers/myapp/myapp.py` in an editor, delete everything in it, paste this wrapper and save. For your own application, write the wrapper against a real output.
+Open `CRAB/local/wrappers/myapp/myapp.py` in an editor, delete everything in it, paste this wrapper and save. The **Wrappers** page of the dashboard edits a file of `local/wrappers` too: pick the wrapper, press **Show source**, then **Edit** and **Save**. For your own application, write the wrapper against a real output.
 
 ```python
 from crab.wrappers.base import base
@@ -62,7 +62,7 @@ class app(base):
 - `read_data()` returns one entry per iteration line of the output, with a value for every metric and nothing else. It raises when the output is not what you expect, so a bad run fails instead of recording made-up numbers.
 - The generated template also sets `executable` and `keys`. This wrapper leaves both out. Without `executable`, the binary comes from the receipt of [Register the binary](#register-the-binary). Without `keys`, every row holds single values, which is what the toy prints.
 
-[Writing a wrapper](https://github.com/HLC-Lab/CRAB/blob/v1.6.0+sbatchman/docs/extending/wrappers.md#the-contract) holds the full contract, with sweeps over message sizes and correctness checks.
+[Writing a wrapper](https://github.com/HLC-Lab/CRAB/blob/v1.7.0+sbatchman/docs/extending/wrappers.md#the-contract) holds the full contract, with sweeps over message sizes and correctness checks.
 
 ## Test the wrapper
 
@@ -102,7 +102,7 @@ Skip this when you wrote the wrapper on the cluster. Otherwise run this on the l
 sbatchman sync
 ```
 
-A good result prints `✓ umbrella done`. The sync skips a file that is newer on the cluster and deletes nothing there: edit the wrapper on the laptop and sync again, or edit it only on the cluster. On the cluster, in a shell where you ran `source env.sh`, run `crab wrappers test myapp --strict`: a good result is `1 ok, 0 failed`.
+The dashboard's **Sync now** button runs the same command and says `Synced`. In a terminal, a good result prints `✓ umbrella done`. The sync skips a file that is newer on the cluster and deletes nothing there: edit the wrapper on the laptop and sync again, or edit it only on the cluster. On the cluster, in a shell where you ran `source env.sh`, run `crab wrappers test myapp --strict`: a good result is `1 ok, 0 failed`.
 
 ## Register the binary
 
@@ -122,7 +122,7 @@ When two apps with different module stacks share one job, the second app inherit
 crab receipts set myapp --binary /path/to/myapp --pre-run "module purge" --pre-run "module load openmpi"
 ```
 
-The symptom of a missing `module purge` is `symbol lookup error` in the app's log. [Apps built with different module stacks](https://github.com/HLC-Lab/CRAB/blob/v1.6.0+sbatchman/docs/using/sbatchman-integration.md#apps-built-with-different-module-stacks) explains the cause.
+The symptom of a missing `module purge` is `symbol lookup error` in the app's log. [Apps built with different module stacks](https://github.com/HLC-Lab/CRAB/blob/v1.7.0+sbatchman/docs/using/sbatchman-integration.md#apps-built-with-different-module-stacks) explains the cause.
 
 ## Check it
 
