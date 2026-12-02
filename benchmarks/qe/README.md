@@ -1,18 +1,21 @@
 # Quantum ESPRESSO benchmarks
 
-Quantum ESPRESSO `pw.x` alone and against Blink incast noise, and `cp.x` alone. Without `disk_io = 'none'`, `pw.x` leaves about 1.6 GB of wavefunction files in every run folder (measured on Leonardo, one node with 4 GPUs). The input sets it, so a run leaves nothing. Every jobs file also sets `"retain_files": false`, so CRAB removes the folder of every successful run. A failed run keeps its folder for debugging. Launch as in [Launch](../../docs/launch.md) and read as in [Results](../../docs/results.md).
+Quantum ESPRESSO `pw.x` alone on one to four nodes, against Blink incast noise and next to a Blink all-to-all, and `cp.x` alone. Without `disk_io = 'none'`, `pw.x` leaves about 1.6 GB of wavefunction files in every run folder (measured on Leonardo, one node with 4 GPUs). The input sets it, so a run leaves nothing. Every jobs file also sets `"retain_files": false`, so CRAB removes the folder of every successful run. A failed run keeps its folder for debugging. Launch as in [Launch](../../docs/launch.md) and read as in [Results](../../docs/results.md).
 
 | File | What it is |
 |---|---|
 | `qe-alone.yaml` | `pw.x` alone on 2 nodes, the reference run (1 job). |
+| `qe-scaling.yaml` | `pw.x` alone on 1, 2 and 4 nodes: the strong-scaling run (3 jobs). |
 | `qe-noise.yaml` | `pw.x` against Blink incast noise on 4 nodes (1 job, up to 10 runs of each of 6 experiments). |
+| `qe-vs-incast-sizes.yaml` | `pw.x` alone, then against Blink incast noise at three message sizes, one experiment per job so the dashboard editor opens it (4 jobs). |
+| `qe-vs-a2a.yaml` | `pw.x` and the Blink all-to-all co-running on 4 nodes, both measured, each also alone (1 job). |
 | `cp-alone.yaml` | `cp.x` (damped electron dynamics, 250 steps) alone on 1 node, about 20 s per run. It writes a restart folder of about 190 MB per run, which `"retain_files": false` removes (1 job). |
 | `qe/` | The `pw.x` and `cp.x` inputs and `get-upf.sh`, which downloads the pseudopotential. |
 | `plots.json` | Two starter plots for `sbatchman visualize`. |
 
 ## Why 4 nodes
 
-`pw.x` needs 2 nodes for its traffic to cross the network. On 1 node it never leaves the node and the aggressor cannot reach it. The Blink aggressor gets the other 2 nodes. The nodes are exclusive, so nothing else runs there. On shared nodes the noise showed no slowdown.
+`pw.x` needs 2 nodes for its traffic to cross the network. On 1 node it never leaves the node and the aggressor cannot reach it. The Blink aggressor gets the other 2 nodes. The nodes are exclusive, so nothing else runs there. On shared nodes the noise showed no slowdown. `qe-vs-a2a.yaml` uses the same 4-node split, with QE on 2 nodes and the all-to-all on the other 2. `qe-scaling.yaml` starts at 1 node, where the run never leaves the node: that is the bottom of its scaling curve.
 
 Ask Slurm to put the 4 nodes under one switch by exporting this variable in front of the launch (SbatchMan has no setting for it, and `sbatch` reads it like `--switches`):
 
@@ -55,3 +58,21 @@ QE needs `mpirun` as its launcher, and the QE wrappers set it. A `launcher_overr
 ```bash
 cd benchmarks/qe && sbatchman launch -f qe-alone.yaml --dry-run
 ```
+
+## Run QE under srun
+
+The cause: QE asks MPI for full thread support (`MPI_THREAD_MULTIPLE`). The QE module puts the single-thread build of UCX, the network library under Open MPI, on the library path, and that build cannot give it. Open MPI then drops UCX and keeps only a transport that cannot reach the other ranks. The HPC-X `mpirun` is a script that puts the thread-safe build (`ucx/mt`) first, so ranks started by `mpirun` work. To see the reason yourself, run once with `OMPI_MCA_pml=ucx OMPI_MCA_pml_ucx_verbose=100` set: the error reads `UCP worker does not support MPI_THREAD_MULTIPLE`.
+
+To run QE under `srun`, put the thread-safe build first with one more pre-run command, after the module load. CRAB writes the pre-run commands into the same script that starts the launcher, so the setting reaches `srun`:
+
+```bash
+module load profile/chem-phys quantum-espresso
+crab receipts set qe-v7 --binary "$(command -v pw.x)" --launcher srun --pre-run "module load profile/chem-phys quantum-espresso" --pre-run 'export LD_LIBRARY_PATH=$(dirname $HPCX_MPI_HOME)/ucx/mt/lib:$(dirname $HPCX_MPI_HOME)/ucx/mt/lib/ucx:$LD_LIBRARY_PATH'
+```
+
+- Run both lines on the cluster's login node: the module puts `pw.x` on `PATH`, and `--binary` records its full path.
+- `--launcher srun` stores `srun` in the receipt, which wins over the `mpirun` the QE wrapper asks for.
+- The first `--pre-run` loads the QE module in the job, which sets `HPCX_MPI_HOME`.
+- The second `--pre-run` puts `ucx/mt` before the single-thread UCX on the library path. The single quotes keep `$(...)` and `$LD_LIBRARY_PATH` for the job to expand.
+
+On Leonardo, the same `export` line in a Slurm job script, before `srun pw.x`, gave the same total energy as `mpirun`, on 1 node (4 ranks) and on 2 nodes (8 ranks), in about the same time. The receipt route was not run through `crab run` yet. Do not use `srun --mpi=pmi2`: this Open MPI has no PMI-2 support and stops at start.

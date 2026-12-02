@@ -1,7 +1,6 @@
 # Quantum ESPRESSO input for the QE benchmarks
 
-The jobs files `qe-alone.yaml` and `qe-noise.yaml` (one folder up) run Quantum ESPRESSO `pw.x` on
-this input.
+The `pw.x` jobs files (one folder up) run Quantum ESPRESSO `pw.x` on this input.
 
 | File | What it is |
 |---|---|

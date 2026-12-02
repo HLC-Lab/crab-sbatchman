@@ -1,16 +1,19 @@
 # Templates
 
-This folder holds `jobs-template.yaml`, a SbatchMan jobs file for one app run by CRAB. Every key
-has a comment that says what it does and what to change, and the CRAB JSON it writes is embedded
-in the `preprocess` script, with a comment block that describes each JSON key.
+This folder holds two SbatchMan jobs files for apps run by CRAB. Every key has a comment that
+says what it does and what to change, and the CRAB JSON each writes is embedded in the
+`preprocess` script, with a comment block that describes each JSON key.
 
-To use it:
+| File | What it is |
+|---|---|
+| `jobs-template.yaml` | One app alone on 2 nodes (1 job). |
+| `jobs-noise-template.yaml` | Your app against Blink incast noise on 4 nodes: the same app alone, then next to the aggressor (1 job). |
 
-1. Copy it into a benchmark folder, for example `benchmarks/<app>/`, and rename it.
-2. Edit the lines marked `Change:` (the node counts, the tag, the wrapper `path` and its `args`).
-3. Check it from that folder with `sbatchman launch -f <file>.yaml --dry-run`.
+To use either, copy it into a benchmark folder, for example `benchmarks/<app>/`, rename it, edit
+the lines marked `Change:` (the node counts, the tag, the wrapper `path` and its `args`), and check
+it from that folder with `sbatchman launch -f <file>.yaml --dry-run`.
 
-As shipped it runs the Blink all-to-all on 2 nodes and passes `crab validate` unedited, so the
-shape is a safe reference for your own app. `tests/test_templates.py` keeps it valid.
+As shipped both run Blink and pass `crab validate` unedited, so the shape is a safe reference for
+your own app. `tests/test_templates.py` keeps them valid.
 
 The folder is a stub for partners: nothing reads it, and deleting it breaks nothing.

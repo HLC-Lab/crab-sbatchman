@@ -1,0 +1,106 @@
+# A SbatchMan jobs file for one app, <app>, next to network noise from the Blink incast aggressor.
+# Copy it into a benchmark folder, rename it, edit the lines marked Change. As is, it co-runs the
+# Blink all-to-all and the Blink incast on 4 nodes, so it passes `crab validate` unedited.
+# It runs two experiments in one allocation: baseline (<app> alone) and noise (<app> plus the
+# aggressor). Compare the app's metrics in the two: the ratio is the slowdown the noise causes.
+#
+# CRAB JSON keys (JSON has no comments, so they are described here):
+#   schema_version: the format of the file. Change: nothing, keep 2.
+#   global_options.numnodes: nodes of the job, filled from `nodes`. Change: nothing.
+#   global_options.ppn: ranks per node of every app. Change: the ranks per node of <app>.
+#   global_options.name: prefix of the result folder. Change: a name for the campaign.
+#   experiments.baseline: <app> alone, on half of the nodes. Change: the two experiment names.
+#   experiments.noise: <app> next to the aggressor, on the same nodes. Change: nothing.
+#   local_options: settings of one experiment. Change: nothing.
+#   allocation.mode: how the nodes are split, interleaved here. Change: nothing.
+#   allocation.partitions: the partitions of the split. Change: nothing.
+#   partitions.<name>.share: percent of the nodes each partition gets, 50/50 here. Change: nothing.
+#   apps."0": the app you measure. Change: path and args.
+#   apps."1": the noise. Change: path and args, or remove it.
+#   path: the wrapper of the app, in the wrappers folder. Change: the wrapper of <app>.
+#   args: command-line flags of the app. Change: the flags of <app>.
+#   collect: true stores the app's metrics, false skips them. Change: false for noise apps.
+#   start: seconds after the run starts. Change: a delay, or "s0" to follow app 0.
+#   end: "" waits for the app to finish, "f" stops it when the others end. Change: "f" for noise.
+#   partition: the allocation partition the app runs on, victim or aggressor. Change: nothing.
+
+# The SbatchMan configs file, relative to this jobs file. Change: nothing, install.sh fills it.
+configs: ../../.local/configs.yaml
+# The values SbatchMan substitutes for {name} placeholders, one job per combination. Change: nothing.
+variables:
+  # Node counts to submit. Change: your node counts, each needs a crab_run_<nodes> config.
+  nodes:
+    - 4
+# The jobs this file submits. Change: nothing, one job holds both experiments.
+jobs:
+  # The SbatchMan config of the job, from the configs file. Change: nothing for a CRAB run.
+  - config: crab_run_{nodes}
+    # Names the job and its result folder. Change: a short name for your campaign.
+    tag: noise-template-{nodes}n
+    # A shell script SbatchMan runs first: it writes the CRAB JSON. Change: the JSON text only.
+    preprocess: |
+      mkdir -p "$SBATCHMAN_JOB_DIR"
+      cat > "$SBATCHMAN_JOB_DIR/config.json" <<'JSON'
+      {
+        "schema_version": 2,
+        "global_options": {
+          "numnodes": "{nodes}",
+          "ppn": "4",
+          "name": "noise-template-{nodes}n"
+        },
+        "experiments": {
+          "baseline": {
+            "local_options": {
+              "allocation": {
+                "mode": "interleaved",
+                "partitions": {
+                  "victim": {"share": 50},
+                  "aggressor": {"share": 50}
+                }
+              }
+            },
+            "apps": {
+              "0": {
+                "path": "blink/alltoall/alltoall_b.py",
+                "args": "-msgsize 1048576 -iter 100",
+                "collect": true,
+                "start": "0",
+                "end": "",
+                "partition": "victim"
+              }
+            }
+          },
+          "noise": {
+            "local_options": {
+              "allocation": {
+                "mode": "interleaved",
+                "partitions": {
+                  "victim": {"share": 50},
+                  "aggressor": {"share": 50}
+                }
+              }
+            },
+            "apps": {
+              "0": {
+                "path": "blink/alltoall/alltoall_b.py",
+                "args": "-msgsize 1048576 -iter 100",
+                "collect": true,
+                "start": "0",
+                "end": "",
+                "partition": "victim"
+              },
+              "1": {
+                "path": "blink/incast/incast_nb.py",
+                "args": "-msgsize 2097152 -endl",
+                "collect": false,
+                "start": "0",
+                "end": "f",
+                "partition": "aggressor"
+              }
+            }
+          }
+        }
+      }
+      JSON
+    # What runs in the job: CRAB's worker reads config.json there. Change: nothing.
+    command: crab worker --workdir "$SBATCHMAN_JOB_DIR"

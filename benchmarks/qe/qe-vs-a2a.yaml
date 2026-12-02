@@ -1,0 +1,144 @@
+# Quantum ESPRESSO pw.x and the Blink all-to-all co-running on 4 nodes, both measured.
+#
+# Setup: `./install.sh` already ran `sbatchman init` in this folder and filled the configs
+# file `.local/configs.yaml` (account, partition, QOS and the CRAB path). Before
+# launching, run `source env.sh` from the umbrella root: it activates the environment and
+# exports SBATCHMAN_CLUSTER_NAME, the cluster this clone was installed for (leonardo by default).
+# It must equal the cluster block name of the configs file. Then, from this folder, check
+# what SbatchMan would submit and launch:
+#   SBATCH_REQ_SWITCH=1 sbatchman launch -f qe-vs-a2a.yaml --dry-run
+#   SBATCH_REQ_SWITCH=1 sbatchman launch -f qe-vs-a2a.yaml
+# SbatchMan has no switches setting. It calls plain `sbatch`, which reads `SBATCH_REQ_SWITCH` like
+# `--switches`, so the variable asks Slurm for all 4 nodes under one switch. Slurm may ignore it on a
+# topology without switch tiers: after the job, check the nodes with
+#   sacct -j <job id> -X -o JobID,NodeList
+# `configs.yaml` defines one SbatchMan config per node count for QE, named crab_qe_<nodes>;
+# its `nodes` list must hold every value of `nodes` below.
+#
+# Measures: how much each real application slows the other, with both of them measured. The nodes
+# are split 50/50 interleaved: QE gets nodes 0 and 2, the all-to-all gets nodes 1 and 3. One job,
+# three experiments in a row on the same nodes:
+#   qe_alone: only QE on its 2 nodes, the reference for QE.
+#   a2a_alone: only the all-to-all on its 2 nodes, the reference for the all-to-all.
+#   together: both at once, each runs to completion.
+# The all-to-all does 15000 iterations of 1 MiB messages. One iteration takes about 1 ms on 2
+# Leonardo nodes (measured 2026-11-10), so it runs about 15 s and overlaps most of a 17-19 s QE run.
+# Change `-iter` with the message size or the node count so the two still overlap.
+# Compare the time of each app in `together` with its time in its `*_alone` experiment: the
+# ratio is how much the other app slows it down. The all-to-all alone runs on the same nodes and
+# placement as in `together`, so the two are comparable.
+# The QE module on Leonardo is a GPU build, so these jobs use the GPU config (`crab_qe_<nodes>`,
+# 4 GPUs per node). Needs QE registered with `crab setup` (a module install is fine). The input (a
+# silicon SCF run) and its pseudopotential are read from the qe/ folder next to this file, see
+# qe/README.md.
+# One QE run took 17 to 19 seconds (2026-11-26), so the file asks for 5 successful runs
+# per experiment (`minruns`, CRAB's default is 10). Three experiments take about 6 minutes plus
+# startup, inside the 30-minute debug limit. Raise `minruns` for a real study, and `time` in the
+# configs file with it. The nodes are exclusive (`exclusive: true` in the `crab_qe_<nodes>` config),
+# so nothing else runs on them.
+# QE and Blink come from different module stacks: start the `pre_run` hook of the Blink receipt
+# with `module purge`, see "Apps built with different module stacks" in CRAB/docs/using/sbatchman-integration.md.
+configs: ../../.local/configs.yaml
+variables:
+  nodes:
+    - 4
+jobs:
+  - config: crab_qe_{nodes}
+    tag: qe-a2a-{nodes}n
+    # "retain_files": false: CRAB deletes the run folder of a successful run. pw.out is kept as an artifact
+    # (<experiment>/artifacts/run_<n>/app_0/pw.out) and the metrics stay in the results; a failed run keeps
+    # its whole folder for debugging.
+    # The heredoc is unquoted (<<JSON) so the shell expands $SBATCHMAN_WD, the folder you launch from.
+    # Keep every other `$` and backtick out of the JSON.
+    preprocess: |
+      mkdir -p "$SBATCHMAN_JOB_DIR"
+      cat > "$SBATCHMAN_JOB_DIR/config.json" <<JSON
+      {
+        "schema_version": 2,
+        "global_options": {
+          "numnodes": "{nodes}",
+          "ppn": "4",
+          "retain_files": false,
+          "minruns": "5",
+          "name": "qe-a2a-{nodes}n"
+        },
+        "experiments": {
+          "qe_alone": {
+            "local_options": {
+              "allocation": {
+                "mode": "interleaved",
+                "partitions": {
+                  "victim": {"share": 50},
+                  "aggressor": {"share": 50}
+                }
+              }
+            },
+            "apps": {
+              "0": {
+                "path": "quantum-espresso/pw/v7.py",
+                "args": "",
+                "input_file": "$SBATCHMAN_WD/qe/si-scf.in",
+                "pseudo_dir": "$SBATCHMAN_WD/qe",
+                "collect": true,
+                "start": "0",
+                "end": "",
+                "partition": "victim"
+              }
+            }
+          },
+          "a2a_alone": {
+            "local_options": {
+              "allocation": {
+                "mode": "interleaved",
+                "partitions": {
+                  "victim": {"share": 50},
+                  "aggressor": {"share": 50}
+                }
+              }
+            },
+            "apps": {
+              "1": {
+                "path": "blink/alltoall/alltoall_b.py",
+                "args": "-msgsize 1048576 -iter 15000",
+                "collect": true,
+                "start": "0",
+                "end": "",
+                "partition": "aggressor"
+              }
+            }
+          },
+          "together": {
+            "local_options": {
+              "allocation": {
+                "mode": "interleaved",
+                "partitions": {
+                  "victim": {"share": 50},
+                  "aggressor": {"share": 50}
+                }
+              }
+            },
+            "apps": {
+              "0": {
+                "path": "quantum-espresso/pw/v7.py",
+                "args": "",
+                "input_file": "$SBATCHMAN_WD/qe/si-scf.in",
+                "pseudo_dir": "$SBATCHMAN_WD/qe",
+                "collect": true,
+                "start": "0",
+                "end": "",
+                "partition": "victim"
+              },
+              "1": {
+                "path": "blink/alltoall/alltoall_b.py",
+                "args": "-msgsize 1048576 -iter 15000",
+                "collect": true,
+                "start": "0",
+                "end": "",
+                "partition": "aggressor"
+              }
+            }
+          }
+        }
+      }
+      JSON
+    command: crab worker --workdir "$SBATCHMAN_JOB_DIR"
