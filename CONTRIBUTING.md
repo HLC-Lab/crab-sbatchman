@@ -36,17 +36,17 @@ A benchmark folder holds everything one benchmark needs to run through SbatchMan
 
 The folder holds no source code and no binary. The benchmark's own code and build stay wherever you keep them (your repository, a module, a build folder), and the README names where. Adding the benchmark as a git submodule is optional, never required. Only the wrapper (in `crab-wrappers`, or local), the jobs files and the plots are collected.
 
-Copy `benchmarks/blink/` and change it. The installer runs `sbatchman init` in every `benchmarks/*/` folder that holds a jobs file, so no other registration is needed. Jobs files point at the cluster file with `configs: ../../.local/configs.yaml`.
+Copy `benchmarks/blink/` and change it. The installer runs `sbatchman init` in every `benchmarks/*/` folder that holds a jobs file, so no other registration is needed. Jobs files point at the cluster file with `configs: ../../configs/clusters.yaml`.
 
 The tests in `tests/test_benchmarks.py` run `crab validate` on every combination of every jobs file. Add the folder and its jobs files to the lists at the top of that test file.
 
 ## Add a configs file
 
-`configs/clusters.yaml` is one template with one block for each cluster: the Slurm partition, the quality of service, the modules and the `crab` paths. A new cluster is one more block, not one more file.
+`configs/clusters.yaml` is the one configs file, with one block for each cluster: the Slurm partition, the quality of service, the modules and the `crab` paths. A new cluster is one more block, not one more file. An edit here reaches the cluster with `sbatchman sync`; no reinstall is needed.
 
 1. Add a block at the left margin of `configs/clusters.yaml`. Start from the commented skeleton at the bottom of the file and give the block the name of the cluster.
-2. Keep the placeholders `<YOUR_ACCOUNT>`, `<SLURM_PARTITION>`, `<SLURM_QOS>` and `<CRAB_DIR>`. The installer fills them into `.local/configs.yaml`, which git ignores. A token in capitals that is not on this list makes it stop.
-3. Copy `site/leonardo.env` to `site/<cluster>.env` and set the partition and the quality of service.
+2. Set `partition` and `qos` to the literals of your site, and keep the `{account}` and `{crab_dir}` placeholders. `./install.sh` writes the account and the `CRAB` path into `.local/site.yaml`, which git ignores and the file includes.
+3. Copy `site/leonardo.env` to `site/<cluster>.env`. It holds the account placeholder and comments.
 4. Install with `./install.sh --cluster <cluster>`. The installer stops if the block or `site/<cluster>.env` is missing.
 
 A partner who runs another cluster in their own checkout reads [Another cluster](docs/presets.md#another-cluster).

@@ -79,13 +79,13 @@ git submodule update --init
 ./install.sh
 ```
 
-### "the configs template still has unfilled tokens"
+### "configs/clusters.yaml still has angle-bracket tokens"
 
 ```text
-install.sh: the configs template still has unfilled tokens:
+install.sh: configs/clusters.yaml still has angle-bracket tokens: <YOUR_ACCOUNT>
 ```
 
-The message ends with the tokens it found. `configs/clusters.yaml` holds a token in angle brackets and capitals that the installer does not know. Remove or rename it in that file, then run the installer again.
+The installer fills no tokens. Write the value, or a `{placeholder}` that `.local/site.yaml` or the `variables` block defines, then run the installer again. The same check names a `{name}` without a value as `has placeholders with no value`.
 
 ### ImportError naming a path outside CRAB/.venv
 
@@ -224,7 +224,7 @@ The second: the folder is new, and `./install.sh` has not turned it into a Sbatc
 
 Read `stderr.log` and `stdout.log` in the job folder, `SbatchMan/experiments/<cluster>/<config>/<tag>/<timestamp>/`. Each app's own output is in `logs/run_1/app_0.out` and `.err` in the experiment folder (one `run_N` folder per run, one pair per app). `bindings_app_0.log` and `error_app_0.log` there add the launcher's messages and the failure.
 
-`TIMEOUT` means Slurm stopped the job at its `time` limit, 30 minutes in `configs/clusters.yaml`. Raise `time` there and run `./install.sh`.
+`TIMEOUT` means Slurm stopped the job at its `time` limit, 30 minutes in `configs/clusters.yaml`. Raise `time` there and sync the file to the cluster.
 Then launch again with `--force`.
 
 `stdout.log` can end with `Experiment run failed: No binary for myapp (app 0). Tried: ...`: the wrapper found no binary ([Wrap and register your benchmark](benchmarks.md#register-the-binary) has the cases). When the receipt was saved with `--allow-missing` and its file does not exist, the text reads `receipt or wrapper default '/opt/myapp/bin/myapp' (does not exist)` where the case with no receipt reads `receipt 'myapp'`. Put the binary at that path, or save the receipt again with the right one. Then launch again with `--force`, because the failed job counts as an existing one.

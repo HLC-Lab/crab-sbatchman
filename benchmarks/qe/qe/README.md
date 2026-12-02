@@ -27,7 +27,7 @@ pseudopotential must already be here, see `get-upf.sh` above.
 The app's `args` go to `pw.x` in front of the input: `"args": "-nk 2"` runs `pw.x -nk 2 < input`, and `-nk 2` splits the
 k-points into 2 pools. The jobs files leave `args` empty.
 
-Both jobs files use the `crab_qe_<nodes>` config of `.local/configs.yaml` (filled by `install.sh` from `configs/clusters.yaml`), not `crab_run_<nodes>`.
+Both jobs files use the `crab_qe_<nodes>` config of `configs/clusters.yaml`, not `crab_run_<nodes>`.
 The only QE module on Leonardo is a CUDA build behind the `profile/chem-phys` profile
 (`module load profile/chem-phys quantum-espresso`): without a GPU, `pw.x` aborts at start with
 `error in Message Passing (mp) module, error code 9100`. `crab_qe_<nodes>` therefore requests 4 GPUs

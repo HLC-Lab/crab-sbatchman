@@ -10,7 +10,7 @@ Look up the options of `install.sh`, what `env.sh` sets, the files of the repo a
 
 | Flag | Meaning |
 |---|---|
-| `--role ROLE` | `cluster` (default): CRAB, SbatchMan and the configs file. `laptop`: CRAB with the web dashboard and SbatchMan with its plots and its fetch and sync commands. |
+| `--role ROLE` | `cluster` (default): CRAB, SbatchMan and the site values the configs file includes. `laptop`: CRAB with the web dashboard and SbatchMan with its plots and its fetch and sync commands. |
 | `--cluster NAME` | The cluster this install is for (cluster role). It picks `site/NAME.env`, the block `NAME` in `configs/clusters.yaml` and the `SBATCHMAN_CLUSTER_NAME` that `env.sh` exports. Letters, digits, `_`, `.` and `-`. The installer saves the name in `site/local.env` (like the account), so later runs need no flag. Without the flag it takes the `SBATCHMAN_CLUSTER_NAME` of your shell, then the one in `site/local.env`, then `leonardo`. |
 | `--account NAME` | Slurm account to charge, saved in `site/local.env` (cluster role). Letters, digits, `_`, `.` and `-`. The installer resolves and checks it first: with `sacctmgr` on `PATH`, a name that is not one of your Slurm accounts stops the run before anything is installed. |
 | `--skip-account-check` | Do not look the account up with `sacctmgr`. The name is still checked for allowed characters. |
@@ -30,7 +30,7 @@ SbatchMan comes from the `sbatchman/` folder of the umbrella, not from the packa
 | Exit code | Meaning |
 |---|---|
 | 0 | Done, and every check passed or was skipped. |
-| 1 | An environment problem (Python older than 3.11, CRAB or the template missing, an unfilled token), an account that `sacctmgr` does not list for you, or a failed check. |
+| 1 | An environment problem (Python older than 3.11, CRAB or the configs file missing, an unknown placeholder or an angle-bracket token), an account that `sacctmgr` does not list for you, or a failed check. |
 | 2 | A bad argument, a bad value, or no Slurm account. |
 
 ## Environment
@@ -48,12 +48,12 @@ SbatchMan comes from the `sbatchman/` folder of the umbrella, not from the packa
 
 It ends by printing the paths of `crab` and `sbatchman`.
 
-`install.sh` reads `site/NAME.env` for the cluster name `NAME`, then `site/local.env`, so a variable in `site/local.env` wins. A missing `site/NAME.env` stops the install. The cluster name itself comes from `--cluster` (saved in `site/local.env` by the installer), never from `site/NAME.env`.
+`install.sh` reads `site/NAME.env` for the cluster name `NAME`, then `site/local.env`, so a variable in `site/local.env` wins. A missing `site/NAME.env` stops the install. The cluster name itself comes from `--cluster` (saved in `site/local.env` by the installer), never from `site/NAME.env`. The installer writes the account and the path of `CRAB/` into `.local/site.yaml`, which `configs/clusters.yaml` includes.
 
 | File | In git | Holds |
 |---|---|---|
-| `site/leonardo.env` | yes | `SLURM_ACCOUNT` (the placeholder `<YOUR_ACCOUNT>`), `SLURM_PARTITION` (`boost_usr_prod`), `SLURM_QOS` (`normal`). It holds no cluster name. |
-| `site/local.env` | no | Your `SLURM_ACCOUNT`, the `SBATCHMAN_CLUSTER_NAME` the installer saves when you pass `--cluster`, and any variable of `site/leonardo.env` you set again. |
+| `site/leonardo.env` | yes | `SLURM_ACCOUNT` (the placeholder `<YOUR_ACCOUNT>`) and comments. The partition and the QOS are literals in the `leonardo` block of `configs/clusters.yaml`. It holds no cluster name. |
+| `site/local.env` | no | Your `SLURM_ACCOUNT` and the `SBATCHMAN_CLUSTER_NAME` the installer saves when you pass `--cluster`. |
 
 ## Files
 
@@ -65,7 +65,7 @@ It ends by printing the paths of `crab` and `sbatchman`.
 | `env.sh` | The environment for your role. | generated |
 | `benchmarks/` | One folder per benchmark: jobs files, parser, plots. | yes |
 | `benchmarks/<benchmark>/SbatchMan/` | The SbatchMan project of the benchmark: records and results. | generated |
-| `configs/` | The template of the SbatchMan configs file (`clusters.yaml`), one block for each cluster. | yes |
+| `configs/` | The SbatchMan configs file (`clusters.yaml`), one block for each cluster. Every jobs file loads it. | yes |
 | `site/leonardo.env` | Shared site settings. | no |
 | `site/local.env` | Your site settings. | yes |
 | `templates/` | Commented templates of jobs files and the CRAB configs they write. | no |
@@ -76,7 +76,7 @@ It ends by printing the paths of `crab` and `sbatchman`.
 | `CRAB/.venv/`, `CRAB/wrappers` | The virtual environment and the link to `crab-wrappers/`. | generated |
 | `sbatchman/` | The SbatchMan submodule, pinned to one commit. The installer installs SbatchMan from this folder. | no |
 | `crab-wrappers/` | The wrappers submodule, pinned. | no, except a shared wrapper that goes to the crab-wrappers repository |
-| `.local/` | The filled configs file, `.local/configs.yaml`. | generated |
+| `.local/` | The site values, `.local/site.yaml`: your account and the path of `CRAB/`. | generated |
 
 ## Known limits
 

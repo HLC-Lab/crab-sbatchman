@@ -11,7 +11,8 @@ says what it does and what to change, and the CRAB JSON each writes is embedded 
 
 To use either, copy it into a benchmark folder, for example `benchmarks/<app>/`, rename it, edit
 the lines marked `Change:` (the node counts, the tag, the wrapper `path` and its `args`), and check
-it from that folder with `sbatchman launch -f <file>.yaml --dry-run`.
+it from that folder with `sbatchman launch -f <file>.yaml --dry-run`. The copy's `configs:` line
+needs `../../configs/clusters.yaml` there: in `templates/` it points one level up.
 
 As shipped both run Blink and pass `crab validate` unedited, so the shape is a safe reference for
 your own app. `tests/test_templates.py` keeps them valid.

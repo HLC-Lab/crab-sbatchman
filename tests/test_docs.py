@@ -381,14 +381,16 @@ def test_every_install_flag_named_in_the_docs_exists():
         assert flag_problems(path.read_text(), flags) == [], path.name
 
 
-def test_contributing_lists_the_tokens_that_install_sh_fills():
-    # A configs template with any other <TOKEN> makes install.sh stop on "unfilled tokens".
+def test_contributing_names_the_site_values_the_installer_writes():
+    # The configs file holds {account} and {crab_dir}; install.sh writes them into .local/site.yaml.
     script = (ROOT / "install.sh").read_text()
-    tokens = set(re.findall(r"token_\w+='(<[A-Z_]+>)'", script))
-    assert len(tokens) == 4, tokens
+    assert 'SITE_YAML="$ROOT/.local/site.yaml"' in script
     contributing = (ROOT / "CONTRIBUTING.md").read_text()
     section = contributing.split("## Add a configs file", 1)[1].split("\n## ", 1)[0]
-    assert set(re.findall(r"<[A-Z_]+>", section)) == tokens
+    for value in ("{account}", "{crab_dir}", ".local/site.yaml"):
+        assert value in section, value
+    assert "<YOUR_ACCOUNT>" not in section
+    assert "SLURM_PARTITION" not in section
 
 
 def test_the_reference_page_documents_every_install_flag():
@@ -995,15 +997,15 @@ def test_the_presets_page_documents_every_slurm_field_in_the_hand_copied_list():
     assert sorted(set(SLURM_FIELDS) - documented) == []
 
 
-def test_the_variables_path_rows_say_relative_paths_are_read_from_the_filled_copy():
-    # SbatchMan resolves a relative path from the folder of the file it loads: in the umbrella flow that is the
-    # filled copy in `.local/`, not the template in `configs/`. A bare file name in an example would not be found.
+def test_the_variables_path_rows_say_relative_paths_are_read_from_the_configs_folder():
+    # SbatchMan resolves a relative path from the folder of the file it loads, configs/ here: a bare
+    # file name in an example would not be found.
     text = (DOCS / "presets.md").read_text()
     rows = {cells[0]: cells for cells in _table_rows(text, "Field")}
     for field in ("`variables`", "`include_variables`"):
-        assert "read from `.local/`" in rows[field][1], field
-    assert "../configs/" in rows["`include_variables`"][2]
-    assert "../configs/nodes.txt" in rows["`variables`"][1]
+        assert "read from `configs/`" in rows[field][1], field
+    assert "../.local/site.yaml" in rows["`include_variables`"][2]
+    assert "../site/nodes.txt" in rows["`variables`"][1]
 
 
 def test_every_field_row_tells_the_meaning_an_example_the_default_and_whether_it_is_required():
@@ -1022,13 +1024,21 @@ def test_every_field_row_tells_the_meaning_an_example_the_default_and_whether_it
     assert required == ["`name`", "`scheduler`"], required
 
 
-def test_the_presets_page_names_the_four_tokens_that_install_sh_fills():
+def test_the_presets_page_documents_the_site_file_install_sh_writes():
     script = (ROOT / "install.sh").read_text()
-    tokens = set(re.findall(r"token_\w+='<([A-Z_]+)>'", script))
-    assert len(tokens) == 4, tokens
-    section = _section((DOCS / "presets.md").read_text(), "Tokens the installer fills")
-    for token in tokens:
-        assert f"`{token}`" in section, token
+    assert 'SITE_YAML="$ROOT/.local/site.yaml"' in script
+    assert 'account: [$(yaml_double_quote "$account")]' in script
+    assert 'crab_dir: [$(yaml_double_quote "$CRAB_DIR")]' in script
+    section = _section((DOCS / "presets.md").read_text(), "The site file")
+    assert 'account: ["myaccount"]' in section
+    assert 'crab_dir: ["/home/me/crab-sbatchman/CRAB"]' in section
+    assert "include_variables: ../.local/site.yaml" in section
+    # The copy of an older installer is named once, in the upgrade line that sends it to the archive.
+    old = ".local/" + "configs" + ".yaml"
+    holders = [path.stem for path in _all_docs() if old in path.read_text()]
+    assert holders == ["presets"], holders
+    assert (DOCS / "presets.md").read_text().count(old) == 1
+    assert ".local/archive/configs.yaml" in section
 
 
 def test_the_presets_example_adds_a_config_with_documented_fields_only():
@@ -1051,8 +1061,9 @@ def test_add_your_config_has_one_home():
     campaigns = (DOCS / "campaigns.md").read_text()
     assert "](presets.md#add-your-config)" in campaigns
     assert "campaigns.md#add-your-config" not in "\n".join(path.read_text() for path in _all_docs())
-    # The rule that the template is edited and the filled copy is not is written once, on the configs-file page.
-    holders = sorted(path.stem for path in _all_docs() if "never the filled copy" in path.read_text())
+    # The rule that the configs file is edited itself and reaches the cluster with a sync is written
+    # once, on the configs-file page.
+    holders = sorted(path.stem for path in _all_docs() if "an edit reaches the cluster with `sbatchman sync`" in path.read_text())
     assert holders == ["presets"], holders
 
 
@@ -1063,7 +1074,7 @@ def test_the_presets_page_has_the_another_cluster_section_and_does_not_edit_the_
         "configs/clusters.yaml",
         "site/leonardo.env",
         "site/local.env",
-        ".local/configs.yaml",
+        ".local/site.yaml",
         "SBATCHMAN_CLUSTER_NAME",
         "remotes-config.toml",
         "sacctmgr",
@@ -1075,18 +1086,20 @@ def test_the_presets_page_has_the_another_cluster_section_and_does_not_edit_the_
     script = (ROOT / "install.sh").read_text()
     for line in (
         'TEMPLATE="$ROOT/configs/clusters.yaml"',
-        'TARGET="$ROOT/.local/configs.yaml"',
+        'SITE_YAML="$ROOT/.local/site.yaml"',
         'SITE_ENV="$ROOT/site/$_INSTALL_CLUSTER.env"',
         '_INSTALL_CLUSTER=leonardo',
         'no block named $_INSTALL_CLUSTER in configs/clusters.yaml',
+        'check_template_placeholders "$TEMPLATE" || exit 1',
     ):
         assert line in script, line
-    for phrase in ("./install.sh --cluster <cluster>", "site/<cluster>.env", "no block named", ".local/configs.leonardo.yaml", "mv .local/configs.leonardo.yaml .local/archive/"):
+    for phrase in ("./install.sh --cluster <cluster>", "site/<cluster>.env", "no block named", "partition", "qos"):
         assert phrase in section, phrase
-    # The skeleton the section sends the reader to copy is at the bottom of the template.
-    assert "\n# naxos:\n" in (ROOT / "configs" / "clusters.yaml").read_text()
-    # The Leonardo-specific entries the section sends the reader to change are in the shipped template.
+    # The skeleton the section sends the reader to copy is at the bottom of the configs file.
     template = (ROOT / "configs" / "clusters.yaml").read_text()
+    assert "\n# naxos:\n" in template
+    assert 'partition: "TODO"' in template and 'qos: "TODO"' in template
+    # The Leonardo-specific entries the section sends the reader to change are in the shipped configs file.
     for entry in ("CRAB_SYSTEM", "CRAB_IB_DEVICES", "UCX_IB_SL", "NCCL_IB_SL", 'name: "crab_run_{nodes}"'):
         assert entry in template, entry
     for entry in ("CRAB_SYSTEM", "CRAB_IB_DEVICES", "UCX_IB_SL", "NCCL_IB_SL"):

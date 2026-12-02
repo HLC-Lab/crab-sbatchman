@@ -13,10 +13,10 @@ The jobs file names a SbatchMan config, which holds the modules and the GPUs of 
 
 ### Save the file
 
-Make the folder `benchmarks/<benchmark>`. It sits two levels under the umbrella root, because the file loads `../../.local/configs.yaml`. Save this file in it as `<job>.yaml`. It is `benchmarks/blink/smoke.yaml` without the comments.
+Make the folder `benchmarks/<benchmark>`. It sits two levels under the umbrella root, because the file loads `../../configs/clusters.yaml`. Save this file in it as `<job>.yaml`. It is `benchmarks/blink/smoke.yaml` without the comments.
 
 ```yaml
-configs: ../../.local/configs.yaml
+configs: ../../configs/clusters.yaml
 variables:
   nodes:
     - 2
@@ -45,7 +45,7 @@ jobs:
 For the toy `myapp` of [Wrap and register your benchmark](benchmarks.md), use `myapp` as `<benchmark>` and save this as `benchmarks/<benchmark>/smoke.yaml`. The toy takes no flags, so `"args"` is empty:
 
 ```yaml
-configs: ../../.local/configs.yaml
+configs: ../../configs/clusters.yaml
 variables:
   nodes:
     - 2
@@ -121,7 +121,7 @@ On the cluster, run `./install.sh` for the same check. Run it for a new benchmar
 cd benchmarks/<benchmark> && sbatchman launch -f <job>.yaml --dry-run
 ```
 
-Run the dry run on the cluster only. On a laptop it stops with `Configuration file ../../.local/configs.yaml does NOT exist`, because only the cluster install writes that file.
+The dry run runs on the cluster and on the laptop: `./install.sh` writes `.local/site.yaml` on both, with the account `unset` on the laptop.
 
 ## In the dashboard
 
@@ -146,7 +146,7 @@ The dashboard writes the same file into a benchmark folder of the umbrella on yo
 ![The SbatchMan page with benchmarks/qe/qe-vs-incast-sizes.yaml open](img/dashboard-campaign.png)
 ![The notice after a save into a new folder](img/dashboard-written.png)
 
-The file starts with `configs: ../../.local/configs.yaml`, for every cluster (see [Another cluster](presets.md#another-cluster)). Fill **Configs file** under **Jobs file settings** only to name another configs file. The same card has two checkboxes, both checked: **Keep run files** and **Save app output**. Unchecking one writes `"retain_files": false` or `"save_app_output": false` into every group. The QE examples set `"retain_files": false`, so uncheck **Keep run files** for a QE jobs file. A group with a shell variable such as `$CRAB_ROOT` in a wrapper attribute gets an unquoted `<<JSON` heredoc, so the shell expands it.
+The file starts with `configs: ../../configs/clusters.yaml`, for every cluster (see [Another cluster](presets.md#another-cluster)). Fill **Configs file** under **Jobs file settings** only to name another configs file. The same card has two checkboxes, both checked: **Keep run files** and **Save app output**. Unchecking one writes `"retain_files": false` or `"save_app_output": false` into every group. The QE examples set `"retain_files": false`, so uncheck **Keep run files** for a QE jobs file. A group with a shell variable such as `$CRAB_ROOT` in a wrapper attribute gets an unquoted `<<JSON` heredoc, so the shell expands it.
 
 To change a file you saved, press **Open…** next to **Jobs file name**. It lists the `benchmarks/*/*.yaml` files of your umbrella. Pick one to load it. The editor opens only files it can write back unchanged. For any other file the list says `Cannot open:` and the reason, such as a key the editor does not know. Edit that file by hand, as in [By hand](#by-hand).
 
@@ -160,10 +160,10 @@ After a save the page shows the file, **Sync now** and the commands to run. Each
 
 ### Edit the configs
 
-The **Configs** tab edits `configs/clusters.yaml`, the file that holds the configs a jobs file names. The path of the file is at the right of the buttons. It has one tab for each cluster. One muted line under the tabs, `Shared by every config in <cluster>`, lists the settings that every config of the block inherits. They are read-only, and so is any value that holds a token such as `<YOUR_ACCOUNT>`: `./install.sh` fills it. **Node counts** edits the values that `{nodes}` takes in config names. Each config has a form for its name, nodes, GPUs, time, partition and QoS (when the block uses them), exclusive, modules and environment. Comments in the file stay. **+ Add config** adds a config, **Save configs** writes the file and **Discard** drops your edits. **+ Add cluster** asks for a cluster name, a partition and a QoS. It writes a block with no configs, and a `site/<cluster>.env` file with the partition and the QoS.
+The **Configs** tab edits `configs/clusters.yaml`, the file that holds the configs a jobs file names. The path of the file is at the right of the buttons. It has one tab for each cluster. One muted line under the tabs, `Shared by every config in <cluster>`, lists the settings that every config of the block inherits. They are read-only. The `{account}` and `{crab_dir}` values come from `.local/site.yaml`, which `./install.sh` writes. **Node counts** edits the values that `{nodes}` takes in config names. Each config has a form for its name, nodes, GPUs, time, partition and QoS (when the block uses them), exclusive, modules and environment. Comments in the file stay. **+ Add config** adds a config, **Save configs** writes the file and **Discard** drops your edits. **+ Add cluster** asks for a cluster name, a partition and a QoS. It writes the block with those literal values and no configs, and a `site/<cluster>.env` file for the install.
 
 ![The Configs tab with a cluster block](img/dashboard-configs.png)
 
-After a save the page says `Saved` with the file and `Not on the cluster yet:`, shows **Sync now** and lists the next steps. After **+ Add cluster** the steps are to add its configs, to sync (the **Sync now** button or `sbatchman sync` on your laptop), then `./install.sh --cluster <cluster>` on the cluster. The installer fills the tokens and refreshes `.local/configs.yaml` there ([Configs file](presets.md)).
+After a save the page says `Saved` with the file and `Not on the cluster yet:`, shows **Sync now** and lists the next steps. After **+ Add cluster** the steps are to add its configs, to sync (the **Sync now** button or `sbatchman sync` on your laptop), then `./install.sh --cluster <cluster>` on the cluster. The installer writes the account and the CRAB path into `.local/site.yaml` there ([Configs file](presets.md)).
 
 Next: [Run a benchmark](launch.md).

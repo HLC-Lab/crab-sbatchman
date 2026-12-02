@@ -43,9 +43,9 @@ sacctmgr show assoc user=$USER format=account
 
 `sacctmgr show assoc` lists your associations, the pairs of user and account that Slurm knows. `user=$USER` keeps your own, and `format=account` prints only the account column. A good result is a header line `Account`, a line of dashes, then one account name for each row. A name can repeat when you have one association for each partition. Pass one of these names to `--account`.
 
-On a cluster other than Leonardo, run the first three lines of the block (`git clone`, `cd`, `module load python`), skip `./install.sh --account` and `source env.sh`, and follow [Another cluster](presets.md#another-cluster) instead: it sets your cluster's name, partition and QOS before `./install.sh` runs.
+On a cluster other than Leonardo, run the first three lines of the block (`git clone`, `cd`, `module load python`), skip `./install.sh --account` and `source env.sh`, and follow [Another cluster](presets.md#another-cluster) instead: it sets your cluster's block in `configs/clusters.yaml` and its name before `./install.sh` runs.
 
-The installer checks the account first, with `sacctmgr` when it is on `PATH`. Add `--skip-account-check` if the lookup is wrong for your site. The installer saves the account, so later runs need no `--account`. The installer rewrites `env.sh` each time it runs, so run `source env.sh` again after every `./install.sh`, in every shell, open or new. Add `--dry-run` to print the commands without running them.
+The installer checks the account first, with `sacctmgr` when it is on `PATH`. Add `--skip-account-check` if the lookup is wrong for your site. The installer saves the account, so later runs need no `--account`, and writes it with the path of `CRAB/` into `.local/site.yaml`, the site file that `configs/clusters.yaml` includes. The installer rewrites `env.sh` each time it runs, so run `source env.sh` again after every `./install.sh`, in every shell, open or new. Add `--dry-run` to print the commands without running them.
 
 The install ends with a self-check that submits no job. A pass prints `install.sh: all checks passed`. If a check fails, see [Troubleshooting](troubleshooting.md).
 
