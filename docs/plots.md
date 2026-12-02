@@ -22,7 +22,7 @@ ln -s ../parser.py benchmarks/<benchmark>/parser.py
 ls -l benchmarks/<benchmark>/parser.py
 ```
 
-The shared parser reads the `data_app_0.csv`, `data_app_1.csv` and so on of finished jobs, which an app writes when it has `"collect": true`, and returns one table for each app, `app_0`, `app_1` and so on. [Results](results.md#what-you-see) lists their columns. A wrapper's metric column is named with the app number, the metric and its unit: the metric `latency` in `us` of app 0 is `0_latency_us`. [The results files of CRAB](https://github.com/HLC-Lab/CRAB/blob/v1.7.0+sbatchman/docs/using/results.md#data_app_icsv) explain the other columns.
+The shared parser reads the `data_app_0.csv`, `data_app_1.csv` and so on of finished jobs, which an app writes when it has `"collect": true`, and returns one table for each app, `app_0`, `app_1` and so on. [Results](results.md#what-you-see) lists their columns. A wrapper's metric column is named with the app number, the metric and its unit: the metric `latency` in `us` of app 0 is `0_latency_us`. [The results files of CRAB](https://github.com/HLC-Lab/CRAB/blob/v1.7.1+sbatchman/docs/using/results.md#data_app_icsv) explain the other columns.
 
 ## The parser contract
 
