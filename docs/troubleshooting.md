@@ -231,7 +231,23 @@ Then launch again with `--force`.
 
 ### "MPI_INIT has failed because at least one MPI process is unreachable from another"
 
-Quantum ESPRESSO aborts at start when it runs under `srun`: the QE module on Leonardo needs `mpirun`. The message is in `logs/run_1/app_0.err` of the experiment, which has no `data_app_0.csv`. The receipt must name `mpirun`: `grep launcher CRAB/local/receipts/qe-v7.json` prints `"launcher_override": "mpirun"` when it does. If the line shows `""` or `"srun"`, set it to `"mpirun"` in that file, or register QE again with `crab setup`, then launch again with `--force`.
+Quantum ESPRESSO aborts at start when it runs under `srun`: the QE module on Leonardo needs `mpirun`, or `srun` with the setting at the end of this section. The message is in `logs/run_1/app_0.err` of the experiment, which has no `data_app_0.csv`. The receipt must name `mpirun`: `grep launcher CRAB/local/receipts/qe-v7.json` prints `"launcher_override": "mpirun"` when it does. If the line shows `""` or `"srun"`, set it to `"mpirun"` in that file, or register QE again with `crab setup`, then launch again with `--force`.
+
+The cause: QE asks MPI for full thread support (`MPI_THREAD_MULTIPLE`). The QE module puts the single-thread build of UCX, the network library under Open MPI, on the library path, and that build cannot give it. Open MPI then drops UCX and keeps only a transport that cannot reach the other ranks. The HPC-X `mpirun` is a script that puts the thread-safe build (`ucx/mt`) first, so ranks started by `mpirun` work. To see the reason yourself, run once with `OMPI_MCA_pml=ucx OMPI_MCA_pml_ucx_verbose=100` set: the error reads `UCP worker does not support MPI_THREAD_MULTIPLE`.
+
+To run QE under `srun` anyway, put the thread-safe build first with one more pre-run command, after the module load. CRAB writes the pre-run commands into the same script that starts the launcher, so the setting reaches `srun`:
+
+```bash
+module load profile/chem-phys quantum-espresso
+crab receipts set qe-v7 --binary "$(command -v pw.x)" --launcher srun --pre-run "module load profile/chem-phys quantum-espresso" --pre-run 'export LD_LIBRARY_PATH=$(dirname $HPCX_MPI_HOME)/ucx/mt/lib:$(dirname $HPCX_MPI_HOME)/ucx/mt/lib/ucx:$LD_LIBRARY_PATH'
+```
+
+- Run both lines on the cluster's login node: the module puts `pw.x` on `PATH`, and `--binary` records its full path.
+- `--launcher srun` stores `srun` in the receipt, which wins over the `mpirun` the QE wrapper asks for.
+- The first `--pre-run` loads the QE module in the job, which sets `HPCX_MPI_HOME`.
+- The second `--pre-run` puts `ucx/mt` before the single-thread UCX on the library path. The single quotes keep `$(...)` and `$LD_LIBRARY_PATH` for the job to expand.
+
+On Leonardo, `pw.x` with this setting gave the same total energy as with `mpirun`, on 1 node (4 ranks) and on 2 nodes (8 ranks), in about the same time. Do not use `srun --mpi=pmi2`: this Open MPI has no PMI-2 support and stops at start.
 
 ### Quantum ESPRESSO stops with an error about the pseudopotential file
 
