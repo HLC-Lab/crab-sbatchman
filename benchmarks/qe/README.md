@@ -75,4 +75,4 @@ crab receipts set qe-v7 --binary "$(command -v pw.x)" --launcher srun --pre-run 
 - The first `--pre-run` loads the QE module in the job, which sets `HPCX_MPI_HOME`.
 - The second `--pre-run` puts `ucx/mt` before the single-thread UCX on the library path. The single quotes keep `$(...)` and `$LD_LIBRARY_PATH` for the job to expand.
 
-On Leonardo, the same `export` line in a Slurm job script, before `srun pw.x`, gave the same total energy as `mpirun`, on 1 node (4 ranks) and on 2 nodes (8 ranks), in about the same time. The receipt route was not run through `crab run` yet. Do not use `srun --mpi=pmi2`: this Open MPI has no PMI-2 support and stops at start.
+On Leonardo, the same `export` line in a Slurm job script, before `srun pw.x`, gave the same total energy as `mpirun`, on 1 node (4 ranks) and on 2 nodes (8 ranks), in about the same time. The same receipt then ran `pw.x` through `crab run` under `srun` on 2 nodes (8 ranks, 3 runs, all converged, 2026-12-02). Do not use `srun --mpi=pmi2`: this Open MPI has no PMI-2 support and stops at start.

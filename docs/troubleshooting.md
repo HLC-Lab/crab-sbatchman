@@ -231,7 +231,7 @@ Then launch again with `--force`.
 
 ### "MPI_INIT has failed because at least one MPI process is unreachable from another"
 
-Quantum ESPRESSO aborts at start when it runs under `srun`: the QE module on Leonardo needs `mpirun`, or `srun` with one extra setting. The message is in `logs/run_1/app_0.err` of the experiment, which has no `data_app_0.csv`. The receipt must name `mpirun`: `grep launcher CRAB/local/receipts/qe-v7.json` prints `"launcher_override": "mpirun"` when it does. If the line shows `""` or `"srun"`, set it to `"mpirun"` in that file, or register QE again with `crab setup`, then launch again with `--force`. The cause is the single-thread build of UCX that the module loads: [Run QE under srun](../benchmarks/qe/README.md#run-qe-under-srun) explains it and how to run QE with `srun` anyway.
+Quantum ESPRESSO aborts at start when it runs under `srun`: the QE module on Leonardo needs `mpirun`, or `srun` with one extra setting. The message is in `logs/run_1/app_0.err` of the experiment, which has no `data_app_0.csv`. The receipt must name `mpirun`: `grep launcher CRAB/local/receipts/qe-v7.json` prints `"launcher_override": "mpirun"` when it does. If the line shows `""` or `"srun"`, set it to `"mpirun"` in that file, or register QE again with `crab setup`, then launch again with `--force`. The cause is the single-thread build of UCX that the module loads: [Run QE under srun](https://github.com/HLC-Lab/crab-sbatchman/blob/main/benchmarks/qe/README.md#run-qe-under-srun) explains it and how to run QE with `srun` anyway.
 
 ### Quantum ESPRESSO stops with an error about the pseudopotential file
 
