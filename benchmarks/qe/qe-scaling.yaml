@@ -1,14 +1,14 @@
 # Quantum ESPRESSO pw.x alone on 1, 2 and 4 nodes (4 ranks per node): the strong-scaling run.
 #
-# Setup: `./install.sh` already ran `sbatchman init` in this folder and filled the configs
-# file `.local/configs.yaml` (account, partition, QOS and the CRAB path). Before
+# Setup: `./install.sh` already ran `sbatchman init` in this folder and wrote `.local/site.yaml`
+# (the account and the CRAB path), which `configs/clusters.yaml` includes. Before
 # launching, run `source env.sh` from the umbrella root: it activates the environment and
 # exports SBATCHMAN_CLUSTER_NAME, the cluster this clone was installed for (leonardo by default).
 # It must equal the cluster block name of the configs file. Then, from this folder, check
 # what SbatchMan would submit and launch:
 #   sbatchman launch -f qe-scaling.yaml --dry-run
 #   sbatchman launch -f qe-scaling.yaml
-# `configs.yaml` defines one SbatchMan config per node count for QE, named crab_qe_<nodes>;
+# `configs/clusters.yaml` defines one SbatchMan config per node count for QE, named crab_qe_<nodes>;
 # its `nodes` list must hold every value of `nodes` below.
 #
 # Measures: how the silicon SCF run of qe-alone.yaml speeds up from 1 to 2 and 4 nodes. One job
@@ -22,7 +22,7 @@
 # successful runs per job (`minruns`, CRAB's default is 10). Raise `minruns` for a real study, and
 # `time` in the configs file with it. The nodes are exclusive (`exclusive: true` in the
 # `crab_qe_<nodes>` config), so nothing else runs on them.
-configs: ../../.local/configs.yaml
+configs: ../../configs/clusters.yaml
 variables:
   nodes:
     - 1

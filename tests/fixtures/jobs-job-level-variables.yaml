@@ -1,4 +1,4 @@
-configs: ../../.local/configs.yaml
+configs: ../../configs/clusters.yaml
 jobs:
   - config: crab_run_{nodes}
     tag: lc_{nodes}

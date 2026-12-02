@@ -13,7 +13,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from test_install import REPO, TOKEN_TEMPLATE, _write, hashes, make_umbrella, run_install
+import yaml
+from test_install import CLUSTERS_TEMPLATE, REPO, _write, hashes, make_umbrella, run_install
 
 INSTALL = REPO / "install.sh"
 
@@ -66,35 +67,26 @@ def test_every_array_expansion_is_guarded_or_cannot_be_empty():
     assert "if [[ $total -eq 0 ]]" in text
 
 
-def test_configs_substitution_is_literal_for_pattern_special_characters(tmp_path):
-    """Partition and QOS come from site/local.env and may hold & / * \\ and quotes."""
-    base = tmp_path / "a&b"
+def test_the_site_values_are_yaml_quoted_and_literal(tmp_path):
+    """The account and the CRAB path may hold & * ' and a space: the site file must still parse."""
+    base = tmp_path / "a&b'c d*e"
     base.mkdir()
     root = make_umbrella(base)
-    _write(
-        root / "site" / "local.env",
-        "SLURM_PARTITION='p&q/r*s\\t\"u'\nSLURM_QOS='&&x'\n",
-    )
     result = run_install(root, "--account", "A.B-c_1", "--no-check")
     assert result.returncode == 0, result.stderr
-    filled = (root / ".local" / "configs.yaml").read_text()
-    assert filled == (
-        "leonardo:\n"
-        "account: A.B-c_1\n"
-        'partition: p&q/r*s\\t"u\n'
-        "qos: &&x\n"
-        f"crab_dir: {root}/CRAB\n"
-    )
-    assert TOKEN_TEMPLATE.count("\n") == filled.count("\n")
+    site = yaml.safe_load((root / ".local" / "site.yaml").read_text())
+    assert site == {"account": ["A.B-c_1"], "crab_dir": [f"{root}/CRAB"]}
 
 
-def test_configs_template_without_final_newline_stays_byte_exact(tmp_path):
+def test_the_site_file_is_two_one_item_lists_and_byte_stable(tmp_path):
     root = make_umbrella(tmp_path)
-    _write(root / "configs" / "clusters.yaml", "leonardo:\naccount: <YOUR_ACCOUNT>\n\n\n  tail: <SLURM_QOS>")
-    result = run_install(root, "--account", "ACC", "--no-check")
-    assert result.returncode == 0, result.stderr
-    filled = (root / ".local" / "configs.yaml").read_bytes()
-    assert filled == b"leonardo:\naccount: ACC\n\n\n  tail: testqos"
+    expected = f'account: ["ACC"]\ncrab_dir: ["{root}/CRAB"]\n'.encode()
+    assert run_install(root, "--account", "ACC", "--no-check").returncode == 0
+    assert (root / ".local" / "site.yaml").read_bytes() == expected
+    second = run_install(root, "--account", "ACC", "--no-check")
+    assert second.returncode == 0, second.stderr
+    assert (root / ".local" / "site.yaml").read_bytes() == expected
+    assert "+ write" not in second.stdout
 
 
 # ---- the container run -------------------------------------------------------------------
@@ -132,15 +124,13 @@ STUB_MAKE = """\
 cd "$2" && exec sh stub/"$3".sh
 """
 
-SPECIAL_LOCAL_ENV = "SLURM_PARTITION='p&q/r*s\\t\"u'\nSLURM_QOS='&&x'\n"
-
 SCENARIOS = {
     "help": (["--help"], None),
     "dry-run-cluster": (["--dry-run", "--account", "TESTACCT"], None),
     "dry-run-laptop": (["--dry-run", "--role", "laptop"], None),
     "dry-run-no-check": (["--dry-run", "--no-check", "--account", "TESTACCT"], None),
     "cluster-no-check": (["--no-check", "--account", "TESTACCT"], None),
-    "cluster-special-characters": (["--no-check", "--account", "A.B-c_1"], SPECIAL_LOCAL_ENV),
+    "cluster-special-characters": (["--no-check", "--account", "A.B-c_1"], None),
     "laptop-no-check": (["--no-check", "--role", "laptop"], None),
     "cluster-check": (["--account", "TESTACCT"], None),
     "cluster-full-check": (["--full-check", "--account", "TESTACCT"], None),
@@ -241,7 +231,10 @@ def test_stubbed_install_behaves_the_same_under_bash_3_2_and_the_host_bash(tmp_p
     old = run_twice(tmp_path, args, local_env, container=True)
     assert old["runs"] == host["runs"]
     assert old["files"] == host["files"]
-    if name in ("cluster-no-check", "cluster-special-characters"):
-        assert (tmp_path / "umbrella" / ".local" / "configs.yaml").is_file()
+    if name in ("cluster-no-check", "cluster-special-characters", "laptop-no-check"):
+        site = (tmp_path / "umbrella" / ".local" / "site.yaml")
+        assert site.is_file()
+        expected = {"cluster-no-check": "TESTACCT", "cluster-special-characters": "A.B-c_1"}.get(name, "unset")
+        assert f'account: ["{expected}"]' in site.read_text()
     if name == "cluster-full-check":
         assert "(3 config(s))" in old["runs"][0][1]

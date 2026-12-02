@@ -18,18 +18,23 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 
-TOKEN_TEMPLATE = """\
+CLUSTERS_TEMPLATE = """\
+include_variables: ../.local/site.yaml
+variables:
+  nodes: [1, 2]
 leonardo:
-account: <YOUR_ACCOUNT>
-partition: <SLURM_PARTITION>
-qos: <SLURM_QOS>
-crab_dir: <CRAB_DIR>
+  scheduler: slurm
+  default_conf:
+    account: "{account}"
+    partition: "testpart"
+    qos: "testqos"
+    env:
+      - "PATH={crab_dir}/.venv/bin:$PATH"
+      - "CRAB_ROOT={crab_dir}"
 """
 
 SITE_ENV = """\
 SLURM_ACCOUNT="<YOUR_ACCOUNT>"
-SLURM_PARTITION="testpart"
-SLURM_QOS="testqos"
 """
 
 MAKEFILE = """\
@@ -66,7 +71,7 @@ exit 0
 """
 
 JOBS_FILE = """\
-configs: ../../.local/configs.yaml
+configs: ../../configs/clusters.yaml
 variables:
   nodes:
     - 2
@@ -234,8 +239,17 @@ def make_umbrella(tmp_path: Path) -> Path:
     _write(root / "benchmarks" / "blink" / "smoke.yaml", JOBS_FILE)
     _write(root / "benchmarks" / "qe" / "qe-alone.yaml", JOBS_FILE)
     _write(root / "site" / "leonardo.env", SITE_ENV)
-    _write(root / "configs" / "clusters.yaml", TOKEN_TEMPLATE)
+    _write(root / "configs" / "clusters.yaml", CLUSTERS_TEMPLATE)
     return root
+
+
+def configs_copy(root: Path) -> Path:
+    """The copy an older installer wrote; the name is split so the repo-wide grep stays clean."""
+    return root / ".local" / ("configs" + ".yaml")
+
+
+def site_file(root: Path) -> str:
+    return (root / ".local" / "site.yaml").read_text()
 
 
 def run_install(
@@ -318,12 +332,11 @@ def test_full_run_installs_everything(tmp_path):
     assert link.is_symlink()
     assert os.readlink(link) == "../crab-wrappers"
     assert f"install -e {root}/sbatchman\n" in (tmp_path / "pip.log").read_text()
-    configs = (root / ".local" / "configs.yaml").read_text()
-    assert "TESTACCT" in configs
-    assert "testpart" in configs
-    assert "testqos" in configs
-    assert str(root / "CRAB") in configs
-    assert "<" not in configs
+    site = site_file(root)
+    assert site == f'account: ["TESTACCT"]\ncrab_dir: ["{root}/CRAB"]\n'
+    assert not configs_copy(root).exists()
+    # The configs file itself is not touched: the account stays a placeholder for the site file.
+    assert 'account: "{account}"' in (root / "configs" / "clusters.yaml").read_text()
     assert 'SLURM_ACCOUNT="TESTACCT"' in (root / "site" / "local.env").read_text()
     assert (root / "benchmarks" / "blink" / "SbatchMan").is_dir()
     assert (root / "benchmarks" / "qe" / "SbatchMan").is_dir()
@@ -352,14 +365,15 @@ def test_second_run_changes_nothing(tmp_path):
     assert os.readlink(root / "CRAB" / "wrappers") == "../crab-wrappers"
 
 
-def test_laptop_role_installs_web_extra_and_no_configs(tmp_path):
+def test_laptop_role_installs_web_extra_and_writes_the_site_file(tmp_path):
     root = make_umbrella(tmp_path)
     result = run_install(root, "--role", "laptop")
     assert result.returncode == 0, result.stderr
     pip_log = (tmp_path / "pip.log").read_text()
     assert "[web]" in pip_log
     assert f"install -e {root}/sbatchman[visualization,ssh]\n" in pip_log
-    assert not (root / ".local" / "configs.yaml").exists()
+    assert site_file(root) == f'account: ["unset"]\ncrab_dir: ["{root}/CRAB"]\n'
+    assert not configs_copy(root).exists()
     assert not (root / "site" / "local.env").exists()
     assert (root / "benchmarks" / "blink" / "SbatchMan").is_dir()
     assert (root / "benchmarks" / "qe" / "SbatchMan").is_dir()
@@ -405,16 +419,89 @@ def test_local_env_is_used_and_account_flag_replaces_one_line(tmp_path):
     _write(root / "site" / "local.env", 'SLURM_ACCOUNT="FROMFILE"\nSLURM_QOS="myqos"\n')
     result = run_install(root)
     assert result.returncode == 0, result.stderr
-    configs = (root / ".local" / "configs.yaml").read_text()
-    assert "FROMFILE" in configs
-    assert "myqos" in configs
+    assert site_file(root) == f'account: ["FROMFILE"]\ncrab_dir: ["{root}/CRAB"]\n'
     assert (root / "site" / "local.env").read_text() == (
         'SLURM_ACCOUNT="FROMFILE"\nSLURM_QOS="myqos"\n'
     )
     result = run_install(root, "--account", "X")
     assert result.returncode == 0, result.stderr
     assert (root / "site" / "local.env").read_text() == 'SLURM_ACCOUNT="X"\nSLURM_QOS="myqos"\n'
-    assert "account: X\n" in (root / ".local" / "configs.yaml").read_text()
+    assert site_file(root) == f'account: ["X"]\ncrab_dir: ["{root}/CRAB"]\n'
+
+
+# ---- the site file, the placeholders and the copy of an older installer ----
+
+
+def test_a_placeholder_the_file_does_not_define_stops_the_run(tmp_path):
+    root = make_umbrella(tmp_path)
+    _write(root / "configs" / "clusters.yaml", CLUSTERS_TEMPLATE.replace('"testqos"', '"{quality}"'))
+    result = run_install(root, "--account", "TESTACCT", "--no-check")
+    assert result.returncode == 1
+    assert "configs/clusters.yaml has placeholders with no value: {quality}" in result.stderr
+    assert not (root / ".local").exists()
+
+
+def test_a_leftover_angle_bracket_token_stops_the_run(tmp_path):
+    root = make_umbrella(tmp_path)
+    _write(
+        root / "configs" / "clusters.yaml",
+        CLUSTERS_TEMPLATE.replace('account: "{account}"', 'account: "<YOUR_ACCOUNT>"'),
+    )
+    result = run_install(root, "--account", "TESTACCT", "--no-check")
+    assert result.returncode == 1
+    assert "configs/clusters.yaml still has angle-bracket tokens: <YOUR_ACCOUNT>" in result.stderr
+    assert not (root / ".local").exists()
+
+
+def test_the_laptop_role_checks_the_placeholders_too(tmp_path):
+    root = make_umbrella(tmp_path)
+    _write(
+        root / "configs" / "clusters.yaml",
+        CLUSTERS_TEMPLATE.replace('"testqos"', '"{quality}"'),
+    )
+    result = run_install(root, "--role", "laptop", "--no-check")
+    assert result.returncode == 1
+    assert "{quality}" in result.stderr
+    assert not (root / ".local").exists()
+
+
+def test_the_old_configs_copy_is_moved_to_the_archive(tmp_path):
+    root = make_umbrella(tmp_path)
+    old = configs_copy(root)
+    _write(old, "leonardo:\naccount: OLD\n")
+    result = run_install(root, "--account", "TESTACCT", "--no-check")
+    assert result.returncode == 0, result.stderr
+    assert not old.exists()
+    archived = root / ".local" / "archive" / "configs.yaml"
+    assert archived.read_text() == "leonardo:\naccount: OLD\n"
+    assert "moved the old configs copy" in result.stderr
+    assert 'account: ["TESTACCT"]' in site_file(root)
+
+
+def test_the_old_configs_copy_stays_in_a_dry_run(tmp_path):
+    root = make_umbrella(tmp_path)
+    old = configs_copy(root)
+    _write(old, "leonardo:\naccount: OLD\n")
+    result = run_install(root, "--account", "TESTACCT", "--dry-run")
+    assert result.returncode == 0, result.stderr
+    assert old.read_text() == "leonardo:\naccount: OLD\n"
+    assert "+ mv " in result.stdout
+    assert not (root / ".local" / "archive").exists()
+    assert not (root / ".local" / "site.yaml").exists()
+
+
+def test_an_older_archive_is_kept_when_another_old_copy_arrives(tmp_path):
+    root = make_umbrella(tmp_path)
+    archive = root / ".local" / "archive" / "configs.yaml"
+    _write(archive, "first\n")
+    _write(configs_copy(root), "second\n")
+    result = run_install(root, "--account", "TESTACCT", "--no-check")
+    assert result.returncode == 0, result.stderr
+    assert archive.read_text() == "first\n"
+    copies = sorted(p.name for p in archive.parent.iterdir())
+    assert len(copies) == 2
+    assert copies[1].startswith("configs.yaml.")
+    assert (archive.parent / copies[1]).read_text() == "second\n"
 
 
 def test_sbatchman_version_in_the_environment_has_no_effect(tmp_path):
@@ -624,9 +711,10 @@ def test_the_dry_run_launch_runs_in_a_temporary_copy_with_the_same_jobs_file(tmp
     assert ran_in != (root / "benchmarks" / "blink").resolve()
     assert root not in ran_in.parents
     assert ran_in.parts[-2:] == ("benchmarks", "blink")
-    # The relative configs: line still reaches the umbrella's filled copy.
-    assert log["CONFIGS"] == str(root / ".local" / "configs.yaml")
-    assert (root / ".local" / "configs.yaml").is_file()
+    # The relative configs: line still reaches the umbrella's configs file, whose include reaches
+    # .local/site.yaml.
+    assert log["CONFIGS"] == str(root / "configs" / "clusters.yaml")
+    assert (root / ".local" / "site.yaml").is_file()
     assert log["SBATCHMAN_CLUSTER_NAME"] == "leonardo"
 
 
@@ -642,7 +730,7 @@ def test_the_temporary_copy_gets_its_own_sbatchman_init_and_the_real_ones_stay_t
     assert sorted(Path(line).name for line in real) == ["blink", "qe"]
 
 
-def test_the_temporary_copy_holds_only_the_jobs_file_and_the_local_link(tmp_path):
+def test_the_temporary_copy_holds_only_the_jobs_file_and_the_links(tmp_path):
     root = make_umbrella(tmp_path)
     (root / "benchmarks" / "blink" / "extra.txt").write_text("not copied")
     probe = tmp_path / "probe"
@@ -661,6 +749,7 @@ def test_the_temporary_copy_holds_only_the_jobs_file_and_the_local_link(tmp_path
     assert sorted(entries) == sorted([
         ".",
         "./.local",
+        "./configs",
         "./benchmarks",
         "./benchmarks/blink",
         "./benchmarks/blink/smoke.yaml",
@@ -769,7 +858,7 @@ def test_check_failed_validate_names_the_file_and_later_checks_still_run(tmp_pat
     assert lines[-1].startswith("OK ") and "launch --dry-run" in lines[-1]
     assert "install.sh: 1 check(s) failed" in result.stdout.splitlines()
     # Everything before the check ran.
-    assert (root / ".local" / "configs.yaml").is_file()
+    assert (root / ".local" / "site.yaml").is_file()
     assert (root / "env.sh").is_file()
     assert "install.sh finished: role cluster" in result.stdout
 
@@ -1383,7 +1472,7 @@ def test_an_account_among_the_slurm_associations_installs_as_before(tmp_path):
     assert len(sacctmgr_calls(tmp_path)) == 1
     assert "note:" not in result.stderr
     assert 'SLURM_ACCOUNT="proj"' in (root / "site" / "local.env").read_text()
-    assert "account: proj\n" in (root / ".local" / "configs.yaml").read_text()
+    assert 'account: ["proj"]' in site_file(root)
     assert f"install -e {root}/sbatchman\n" in (tmp_path / "pip.log").read_text()
     assert "install.sh finished: role cluster" in result.stdout
 
@@ -1540,22 +1629,21 @@ def test_the_default_offline_wheel_folder_is_git_ignored():
 # ---- the cluster name: --cluster, the shell variable, site/local.env, the default ----------------
 
 NAXOS_SITE_ENV = """\
-SLURM_ACCOUNT="<YOUR_ACCOUNT>"
-SLURM_PARTITION="naxospart"
-SLURM_QOS="naxosqos"
+SLURM_ACCOUNT="NAXOSACCT"
+"""
+
+LEONARDO_SITE_ENV = """\
+SLURM_ACCOUNT="LEOACCT"
 """
 
 
 def make_two_cluster_umbrella(tmp_path: Path) -> Path:
-    """The test umbrella with a `naxos:` block in the template and a site/naxos.env."""
+    """The test umbrella with a `naxos:` block in the configs file and accounts in both site files."""
     root = make_umbrella(tmp_path)
-    _write(root / "configs" / "clusters.yaml", TOKEN_TEMPLATE + "naxos:\n  scheduler: slurm\n")
+    _write(root / "configs" / "clusters.yaml", CLUSTERS_TEMPLATE + "naxos:\n  scheduler: slurm\n")
     _write(root / "site" / "naxos.env", NAXOS_SITE_ENV)
+    _write(root / "site" / "leonardo.env", LEONARDO_SITE_ENV)
     return root
-
-
-def configs_of(root: Path) -> str:
-    return (root / ".local" / "configs.yaml").read_text()
 
 
 def cluster_line(root: Path) -> str:
@@ -1565,51 +1653,46 @@ def cluster_line(root: Path) -> str:
 
 def test_the_default_cluster_is_leonardo(tmp_path):
     root = make_two_cluster_umbrella(tmp_path)
-    result = run_install(root, "--account", "TESTACCT", "--no-check")
+    result = run_install(root, "--no-check")
     assert result.returncode == 0, result.stderr
-    assert "testpart" in configs_of(root)
+    assert 'account: ["LEOACCT"]' in site_file(root)
     assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="leonardo"'
 
 
 def test_the_cluster_flag_picks_the_site_file_and_the_name(tmp_path):
     root = make_two_cluster_umbrella(tmp_path)
-    result = run_install(root, "--cluster", "naxos", "--account", "TESTACCT", "--no-check")
+    result = run_install(root, "--cluster", "naxos", "--no-check")
     assert result.returncode == 0, result.stderr
-    filled = configs_of(root)
-    assert "naxospart" in filled
-    assert "naxosqos" in filled
-    assert "TESTACCT" in filled
-    assert "testpart" not in filled
-    assert "naxos:\n" in filled
+    assert site_file(root) == f'account: ["NAXOSACCT"]\ncrab_dir: ["{root}/CRAB"]\n'
+    # The configs file is not filled or copied; only the site file changes.
+    assert "LEOACCT" not in site_file(root)
+    assert "{account}" in (root / "configs" / "clusters.yaml").read_text()
+    assert not configs_copy(root).exists()
     assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="naxos"'
 
 
 def test_the_shell_variable_picks_the_cluster_and_the_flag_beats_it(tmp_path):
     root = make_two_cluster_umbrella(tmp_path)
     env = {"SBATCHMAN_CLUSTER_NAME": "naxos"}
-    result = run_install(root, "--account", "TESTACCT", "--no-check", env_extra=env)
+    result = run_install(root, "--no-check", env_extra=env)
     assert result.returncode == 0, result.stderr
-    assert "naxospart" in configs_of(root)
+    assert 'account: ["NAXOSACCT"]' in site_file(root)
     assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="naxos"'
-    flagged = run_install(
-        root, "--cluster", "leonardo", "--account", "TESTACCT", "--no-check", env_extra=env
-    )
+    flagged = run_install(root, "--cluster", "leonardo", "--no-check", env_extra=env)
     assert flagged.returncode == 0, flagged.stderr
-    assert "testpart" in configs_of(root)
+    assert 'account: ["LEOACCT"]' in site_file(root)
     assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="leonardo"'
 
 
 def test_site_local_env_can_name_the_cluster(tmp_path):
     root = make_two_cluster_umbrella(tmp_path)
     _write(root / "site" / "local.env", 'SBATCHMAN_CLUSTER_NAME="naxos"\n')
-    result = run_install(root, "--account", "TESTACCT", "--no-check")
+    result = run_install(root, "--no-check")
     assert result.returncode == 0, result.stderr
-    assert "naxospart" in configs_of(root)
+    assert 'account: ["NAXOSACCT"]' in site_file(root)
     assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="naxos"'
     shell = run_install(
         root,
-        "--account",
-        "TESTACCT",
         "--no-check",
         env_extra={"SBATCHMAN_CLUSTER_NAME": "leonardo"},
     )
@@ -1624,14 +1707,14 @@ def test_a_cluster_without_a_block_stops_before_anything_is_written(tmp_path):
     result = run_install(root, "--cluster", "naxos", "--account", "TESTACCT")
     assert result.returncode != 0
     assert "no block named naxos in configs/clusters.yaml" in result.stderr
-    assert not (root / ".local" / "configs.yaml").exists()
+    assert not (root / ".local").exists()
     assert listing(root) == before
     assert not (tmp_path / "pip.log").exists()
 
 
 def test_a_commented_block_is_not_a_block(tmp_path):
     root = make_umbrella(tmp_path)
-    _write(root / "configs" / "clusters.yaml", TOKEN_TEMPLATE + "# naxos:\n#   scheduler: slurm\n")
+    _write(root / "configs" / "clusters.yaml", CLUSTERS_TEMPLATE + "# naxos:\n#   scheduler: slurm\n")
     _write(root / "site" / "naxos.env", NAXOS_SITE_ENV)
     result = run_install(root, "--cluster", "naxos", "--account", "TESTACCT")
     assert result.returncode != 0
@@ -1640,11 +1723,11 @@ def test_a_commented_block_is_not_a_block(tmp_path):
 
 def test_a_cluster_without_a_site_file_stops_and_names_the_file(tmp_path):
     root = make_umbrella(tmp_path)
-    _write(root / "configs" / "clusters.yaml", TOKEN_TEMPLATE + "naxos:\n  scheduler: slurm\n")
+    _write(root / "configs" / "clusters.yaml", CLUSTERS_TEMPLATE + "naxos:\n  scheduler: slurm\n")
     result = run_install(root, "--cluster", "naxos", "--account", "TESTACCT")
     assert result.returncode != 0
     assert "site/naxos.env" in result.stderr
-    assert not (root / ".local" / "configs.yaml").exists()
+    assert not (root / ".local").exists()
     assert not (root / "site" / "local.env").exists()
 
 
@@ -1668,7 +1751,7 @@ def test_a_second_run_for_another_cluster_changes_no_file(tmp_path):
     assert first.returncode == 0, first.stderr
     stamps = {
         path: (path.stat().st_mtime_ns, path.read_bytes())
-        for path in (root / ".local" / "configs.yaml", root / "env.sh", root / "site" / "local.env")
+        for path in (root / ".local" / "site.yaml", root / "env.sh", root / "site" / "local.env")
     }
     before = hashes(root)
     second = run_install(root, *args)
@@ -1686,13 +1769,13 @@ def name_lines(root: Path) -> list[str]:
 
 def test_a_later_run_in_a_fresh_shell_keeps_the_cluster_of_the_flag(tmp_path):
     root = make_two_cluster_umbrella(tmp_path)
-    first = run_install(root, "--cluster", "naxos", "--account", "TESTACCT", "--no-check")
+    first = run_install(root, "--cluster", "naxos", "--no-check")
     assert first.returncode == 0, first.stderr
     second = run_install(root, "--no-check")
     assert second.returncode == 0, second.stderr
     assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="naxos"'
-    assert "naxospart" in configs_of(root)
-    assert "testpart" not in configs_of(root)
+    assert 'account: ["NAXOSACCT"]' in site_file(root)
+    assert "LEOACCT" not in site_file(root)
 
 
 def test_the_cluster_flag_is_saved_once_and_replaced_by_the_next_flag(tmp_path):
@@ -1826,5 +1909,5 @@ def test_a_site_file_that_sets_cluster_name_does_not_change_the_cluster(tmp_path
     result = run_install(root, "--cluster", "naxos", "--account", "TESTACCT", "--no-check")
     assert result.returncode == 0, result.stderr
     assert cluster_line(root) == 'export SBATCHMAN_CLUSTER_NAME="naxos"'
-    assert "naxospart" in configs_of(root)
+    assert 'account: ["TESTACCT"]' in site_file(root)
     assert 'SBATCHMAN_CLUSTER_NAME="naxos"' in (root / "site" / "local.env").read_text()

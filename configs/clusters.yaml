@@ -1,23 +1,22 @@
-# TEMPLATE of the SbatchMan configs file, one block per cluster (today `leonardo`, CINECA), in the
-# format HICREST's `configs.yaml` files use. Do not edit the filled copy: `./install.sh` fills this file into
-# `.local/configs.yaml`, and every jobs file under `benchmarks/` loads that copy through
-# `configs: ../../.local/configs.yaml`, so `sbatchman launch -f <jobs file>` needs no
-# `sbatchman configure`. Running `./install.sh` again refreshes the copy.
+# The SbatchMan configs file of this umbrella, one block per cluster (today `leonardo`, CINECA).
+# Every jobs file under `benchmarks/` loads this file with `configs: ../../configs/clusters.yaml`,
+# so `sbatchman launch -f <jobs file>` needs no `sbatchman configure`.
 #
-# The installer replaces four tokens, written in angle brackets in the lines below, and refuses to
-# write the copy if any other token of that shape is left:
-#   YOUR_ACCOUNT     your Slurm account, from site/local.env (`./install.sh --account NAME` saves it)
-#   SLURM_PARTITION  the partition, from site/<cluster>.env (site/leonardo.env for `leonardo`)
-#   SLURM_QOS        the quality of service, from site/<cluster>.env
-#   CRAB_DIR         the absolute path of the umbrella's `CRAB` folder (it holds `wrappers/`, `.venv/`)
+# The two values that change from one machine to the next are not in this file: `./install.sh`
+# writes them to `.local/site.yaml` (untracked), which this file includes with
+# `include_variables: ../.local/site.yaml`:
+#   account    the Slurm account, from site/local.env (`./install.sh --account NAME` saves it)
+#   crab_dir   the absolute path of the umbrella's `CRAB` folder (it holds `wrappers/`, `.venv/`)
+# Each value is a list with one item: SbatchMan reads a bare string as the path of a file with one
+# value per line. The partition, the QOS, the time limit and the modules are literals in the block
+# below. An edit here reaches the cluster with a sync (`sbatchman sync`), no reinstall.
+#
 # The knobs are in this file: `time`, `nodes`, `exclusive` and the per-config `modules` and `gpus`.
-# A partner adds only their own config block below (modules, gpus), here in the template, never in
-# the filled copy.
-# One block per cluster. `./install.sh --cluster NAME` fills the four tokens file-wide, from
-# site/NAME.env and site/local.env, so the filled copy keeps the other clusters' blocks with the same
-# values. SbatchMan never reads them: it loads only the block named by SBATCHMAN_CLUSTER_NAME, which
+# A partner adds only their own config block below (modules, gpus), here in the file.
+# One block per cluster. `./install.sh --cluster NAME` reads site/NAME.env and checks that a block
+# named NAME is here. SbatchMan loads only the block named by SBATCHMAN_CLUSTER_NAME, which
 # `source env.sh` (run from the umbrella root before launching) exports as NAME. The installer stops
-# if the template has no block named NAME. A new cluster needs a block at the left margin (see the
+# if the file has no block named NAME. A new cluster needs a block at the left margin (see the
 # commented `naxos:` skeleton at the bottom) and a site/NAME.env.
 #
 # Two parts: the allocation (account, partition, qos, time, nodes, modules, gpus) is plain SbatchMan,
@@ -26,6 +25,7 @@
 # node, the Quantum ESPRESSO jobs). If you use another SbatchMan configs file (for example HICREST's),
 # keep those config names and add these env entries to them; nothing else in the benchmarks depends on
 # this file.
+include_variables: ../.local/site.yaml
 variables:
   nodes: [1, 2, 4, 8, 16]
 
@@ -33,20 +33,20 @@ leonardo:
   scheduler: slurm
 
   default_conf:
-    account: "<YOUR_ACCOUNT>"
-    partition: "<SLURM_PARTITION>"
+    account: "{account}"
+    partition: "boost_usr_prod"
     # The template asks for shared nodes (no `exclusive`), so jobs start sooner on a busy machine.
     # Node timings are then not clean: other jobs can run on the same nodes.
     # Add `exclusive: true` for measurements that need the nodes to themselves.
-    qos: "<SLURM_QOS>"      # boost_qos_dbg is the short debug QOS: check its node and time limits first
+    qos: "normal"      # boost_qos_dbg is the short debug QOS: check its node and time limits first
     time: "00:30:00"
     tasks_per_node: 4  # ranks per node: without --exclusive Slurm gives one task per node; keep it >= the experiment's ppn
     env:
       # CRAB env block
-      - "PATH=<CRAB_DIR>/.venv/bin:$PATH"
-      - "CRAB_ROOT=<CRAB_DIR>"
+      - "PATH={crab_dir}/.venv/bin:$PATH"
+      - "CRAB_ROOT={crab_dir}"
       - "CRAB_SYSTEM=leonardo"
-      - "CRAB_PATH_WRAPPERS=<CRAB_DIR>/wrappers"
+      - "CRAB_PATH_WRAPPERS={crab_dir}/wrappers"
       # Leonardo network settings
       - "CRAB_IB_DEVICES=mlx5_0#mlx5_1#mlx5_2#mlx5_3"
       - "UCX_IB_SL=1"
@@ -80,21 +80,21 @@ leonardo:
         - "quantum-espresso"
 
 # Skeleton for a second cluster: remove the leading "# " of every line, rename `naxos` and replace
-# every `# TODO`. Keep the tokens: the installer fills them from site/naxos.env and site/local.env.
+# every `# TODO`. Keep the `{account}` and `{crab_dir}` placeholders: the site file fills them.
 # naxos:
 #   scheduler: slurm
 #
 #   default_conf:
-#     account: "<YOUR_ACCOUNT>"
-#     partition: "<SLURM_PARTITION>"
-#     qos: "<SLURM_QOS>"
+#     account: "{account}"
+#     partition: "TODO"           # TODO the partition of this cluster
+#     qos: "TODO"                 # TODO the quality of service of the partition
 #     time: "00:30:00"            # TODO the time limit of the partition
 #     tasks_per_node: 4           # TODO ranks per node
 #     env:
-#       - "PATH=<CRAB_DIR>/.venv/bin:$PATH"
-#       - "CRAB_ROOT=<CRAB_DIR>"
+#       - "PATH={crab_dir}/.venv/bin:$PATH"
+#       - "CRAB_ROOT={crab_dir}"
 #       - "CRAB_SYSTEM=naxos"
-#       - "CRAB_PATH_WRAPPERS=<CRAB_DIR>/wrappers"
+#       - "CRAB_PATH_WRAPPERS={crab_dir}/wrappers"
 #       # TODO the network settings of this cluster
 #
 #   configs:

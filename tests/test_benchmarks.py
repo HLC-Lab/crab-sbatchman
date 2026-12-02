@@ -57,8 +57,8 @@ QE_INPUT_OF = {
 UPF = BENCHMARKS / "qe" / "qe" / "Si.pz-vbc.UPF"
 GET_UPF = BENCHMARKS / "qe" / "qe" / "get-upf.sh"
 
-CONFIGS_PATH = "../../.local/configs.yaml"
-TOKENS = {"<YOUR_ACCOUNT>", "<SLURM_PARTITION>", "<SLURM_QOS>", "<CRAB_DIR>"}
+CONFIGS_PATH = "../../configs/clusters.yaml"
+SITE_VALUES = {"account", "crab_dir"}
 # A quoted heredoc (<<'JSON') keeps the text as it is; the QE files use an unquoted one (<<JSON)
 # so the shell expands $SBATCHMAN_WD in the input paths.
 HEREDOC = re.compile(r"<<'?JSON'?\n(.*?)\nJSON\n", re.DOTALL)
@@ -101,16 +101,8 @@ def _all_files(root: Path) -> list[Path]:
 
 
 def _fill(text: str) -> str:
-    """The four replacements install.sh makes, with test values."""
-    values = {
-        "<YOUR_ACCOUNT>": "testaccount",
-        "<SLURM_PARTITION>": "testpart",
-        "<SLURM_QOS>": "testqos",
-        "<CRAB_DIR>": "/opt/umbrella/CRAB",
-    }
-    for token, value in values.items():
-        text = text.replace(token, value)
-    return text
+    """The two values .local/site.yaml gives the configs file, with test values."""
+    return text.replace("{account}", "testaccount").replace("{crab_dir}", "/opt/umbrella/CRAB")
 
 
 @pytest.fixture(scope="module")
@@ -140,6 +132,7 @@ def test_every_jobs_file_loads_and_points_at_the_filled_configs(path: Path) -> N
     doc = _load(path)
 
     assert doc["configs"] == CONFIGS_PATH
+    assert (path.parent / doc["configs"]).resolve() == TEMPLATE.resolve()
     assert doc["variables"]["nodes"]
     assert len(doc["jobs"]) == EXPECTED_JOBS.get(path.name, 1)
 
@@ -162,10 +155,20 @@ def test_no_real_account_host_or_user_under_benchmarks_or_configs() -> None:
             assert word not in text, f"{word!r} in {path}"
 
 
-def test_the_template_has_exactly_the_four_tokens() -> None:
+def test_the_configs_file_holds_only_the_placeholders_the_site_file_and_variables_fill() -> None:
     text = TEMPLATE.read_text()
+    doc = _load(TEMPLATE)
 
-    assert set(re.findall(r"<[A-Z_]+>", text)) == TOKENS
+    assert set(re.findall(r"<[A-Z_]+>", text)) == set()
+    placeholders = set(re.findall(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", text))
+    assert placeholders == SITE_VALUES | set(doc["variables"])
+    assert doc["include_variables"] == "../.local/site.yaml"
+
+
+def test_the_include_line_sits_right_before_the_variables_block() -> None:
+    lines = TEMPLATE.read_text().splitlines()
+
+    assert lines.index("include_variables: ../.local/site.yaml") + 1 == lines.index("variables:")
 
 
 def test_the_filled_template_is_the_leonardo_cluster_with_both_config_names() -> None:
@@ -174,8 +177,9 @@ def test_the_filled_template_is_the_leonardo_cluster_with_both_config_names() ->
     assert not re.search(r"<[A-Z_]+>", _fill(TEMPLATE.read_text()))
     assert list(doc["leonardo"]) == ["scheduler", "default_conf", "configs"]
     assert doc["leonardo"]["default_conf"]["account"] == "testaccount"
-    assert doc["leonardo"]["default_conf"]["partition"] == "testpart"
-    assert doc["leonardo"]["default_conf"]["qos"] == "testqos"
+    # Partition and QoS are literals of the cluster, from site/leonardo.env in the old layout.
+    assert doc["leonardo"]["default_conf"]["partition"] == "boost_usr_prod"
+    assert doc["leonardo"]["default_conf"]["qos"] == "normal"
     names = [config["name"] for config in doc["leonardo"]["configs"]]
     assert names == ["crab_run_{nodes}", "crab_qe_{nodes}"]
     env = doc["leonardo"]["default_conf"]["env"]

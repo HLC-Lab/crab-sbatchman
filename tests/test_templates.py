@@ -64,6 +64,7 @@ def test_the_template_is_a_jobs_file_with_configs_variables_and_jobs(path: Path)
     doc = _doc(path)
 
     assert isinstance(doc["configs"], str)
+    assert (path.parent / doc["configs"]).resolve() == (REPO / "configs" / "clusters.yaml").resolve()
     assert doc["variables"]["nodes"]
     assert len(doc["jobs"]) == 1
     job = doc["jobs"][0]

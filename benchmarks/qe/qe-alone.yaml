@@ -1,14 +1,14 @@
 # Quantum ESPRESSO pw.x alone on 2 nodes (4 ranks per node).
 #
-# Setup: `./install.sh` already ran `sbatchman init` in this folder and filled the configs
-# file `.local/configs.yaml` (account, partition, QOS and the CRAB path). Before
+# Setup: `./install.sh` already ran `sbatchman init` in this folder and wrote `.local/site.yaml`
+# (the account and the CRAB path), which `configs/clusters.yaml` includes. Before
 # launching, run `source env.sh` from the umbrella root: it activates the environment and
 # exports SBATCHMAN_CLUSTER_NAME, the cluster this clone was installed for (leonardo by default).
 # It must equal the cluster block name of the configs file. Then, from this folder, check
 # what SbatchMan would submit and launch:
 #   sbatchman launch -f qe-alone.yaml --dry-run
 #   sbatchman launch -f qe-alone.yaml
-# `configs.yaml` defines one SbatchMan config per node count for QE, named crab_qe_<nodes>;
+# `configs/clusters.yaml` defines one SbatchMan config per node count for QE, named crab_qe_<nodes>;
 # its `nodes` list must hold every value of `nodes` below.
 #
 # Measures: Quantum ESPRESSO pw.x alone on 2 nodes: the reference run. The QE module on Leonardo is
@@ -19,7 +19,7 @@
 # `maxruns` 10 and `timeout` 300 bound the experiment: at most 10 runs and 5 minutes (CRAB's defaults are 20 runs
 # and 1200 seconds). One run took 17 to 19 seconds on 2 nodes (2026-11-10), see "How long a run takes" in qe/README.md, so 10 runs fit
 # in the 30-minute limit of the configs file with a wide margin.
-configs: ../../.local/configs.yaml
+configs: ../../configs/clusters.yaml
 variables:
   nodes:
     - 2

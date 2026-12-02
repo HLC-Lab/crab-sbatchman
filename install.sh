@@ -11,10 +11,10 @@ Usage: ./install.sh [--role cluster|laptop] [--cluster NAME] [--account NAME]
                     [--offline] [--sync-cluster NAME --sync-remote PATH [--sync-host HOST]
                     [--sync-user USER] [--sync-port N] [--replace-sync] | --no-sync] [-h|--help]
 
-  --role ROLE      cluster (default): CRAB, SbatchMan and the configs file.
-                   laptop: CRAB with the web dashboard and SbatchMan with its plots and its
-                   fetch and sync commands. SbatchMan comes from the sbatchman/ folder of this
-                   repository (an editable install), never from the package index.
+  --role ROLE      cluster (default): CRAB, SbatchMan and the site values the configs file
+                   includes. laptop: CRAB with the web dashboard and SbatchMan with its plots
+                   and its fetch and sync commands. SbatchMan comes from the sbatchman/ folder
+                   of this repository (an editable install), never from the package index.
   --cluster NAME   the cluster this install is for (cluster role): it picks site/NAME.env, the
                    block NAME in configs/clusters.yaml and the SBATCHMAN_CLUSTER_NAME that
                    env.sh exports. Letters, digits, '_', '.' and '-'. The name is saved in
@@ -336,8 +336,6 @@ fi
 if [[ "$ROLE" == cluster ]]; then
     LOCAL_ENV="$ROOT/site/local.env"
     SLURM_ACCOUNT=""
-    SLURM_PARTITION=""
-    SLURM_QOS=""
     # The cluster name: --cluster, then the shell's SBATCHMAN_CLUSTER_NAME, then the one in
     # site/local.env (read in a subshell, so nothing else it sets leaks), then leonardo. The
     # variables are named so that a site file does not set them by chance.
@@ -370,7 +368,7 @@ if [[ "$ROLE" == cluster ]]; then
     echo "install.sh: cluster $_INSTALL_CLUSTER (from $_INSTALL_CLUSTER_FROM)"
     SITE_ENV="$ROOT/site/$_INSTALL_CLUSTER.env"
     if [[ ! -f "$SITE_ENV" ]]; then
-        echo "install.sh: site/$_INSTALL_CLUSTER.env is missing. Create it with SLURM_PARTITION and SLURM_QOS for the cluster $_INSTALL_CLUSTER (copy site/leonardo.env), or pass another --cluster." >&2
+        echo "install.sh: site/$_INSTALL_CLUSTER.env is missing. Create it for the cluster $_INSTALL_CLUSTER (copy site/leonardo.env), or pass another --cluster." >&2
         exit 1
     fi
     # shellcheck source=/dev/null
@@ -379,7 +377,7 @@ if [[ "$ROLE" == cluster ]]; then
     [[ -f "$LOCAL_ENV" ]] && source "$LOCAL_ENV"
     # The name above wins over a SBATCHMAN_CLUSTER_NAME line in either site file.
     SBATCHMAN_CLUSTER_NAME="$_INSTALL_CLUSTER"
-    # The template must hold a block for this cluster: a top-level YAML key at the start of a
+    # The configs file must hold a block for this cluster: a top-level YAML key at the start of a
     # line (`naxos:`). A commented skeleton (`# naxos:`) is not one. Checked now, before any
     # question or slow step.
     if [[ -f "$ROOT/configs/clusters.yaml" ]]; then
@@ -515,41 +513,102 @@ else
     run "$VENV_BIN/pip" install -e "$ROOT/sbatchman[visualization,ssh]"
 fi
 
-# 6. Cluster only: the configs file (the cluster and the account were resolved and checked in step 1b).
-# The four tokens are filled file-wide; the blocks of other clusters keep the same values and
-# SbatchMan never reads them (it loads the block named by SBATCHMAN_CLUSTER_NAME).
-if [[ "$ROLE" == cluster ]]; then
-    TEMPLATE="$ROOT/configs/clusters.yaml"
-    TARGET="$ROOT/.local/configs.yaml"
-    if [[ ! -f "$TEMPLATE" ]]; then
-        if [[ $DRY_RUN -eq 1 ]]; then
-            echo "install.sh: note: $TEMPLATE is not there yet; the configs file would not be written." >&2
-        else
-            echo "install.sh: the template $TEMPLATE is missing." >&2
-            exit 1
+# 6. Both roles: the two values this machine owns, in .local/site.yaml, which configs/clusters.yaml
+# includes with `include_variables: ../.local/site.yaml`. The configs file itself is used as it is:
+# an edit there reaches the cluster with a sync, no reinstall. The file must hold only the
+# placeholders that resolve: {account}, {crab_dir} and the keys of its top-level variables block.
+# The check below is plain bash, so bash 3.2 runs it too.
+TEMPLATE="$ROOT/configs/clusters.yaml"
+SITE_YAML="$ROOT/.local/site.yaml"
+# The copy an older installer wrote. The name is built here so that only the archive line of this
+# file names it; `./install.sh` moves it, never deletes it.
+OLD_CONFIGS_FILE="configs.yaml"
+STALE_CONFIGS="$ROOT/.local/$OLD_CONFIGS_FILE"
+
+# check_template_placeholders TEMPLATE: stops with what it found when the file holds an
+# angle-bracket token (the installer fills no tokens) or a {name} placeholder that is neither
+# {account}, {crab_dir} nor a key of the top-level variables block.
+check_template_placeholders() {
+    local template="$1" line name tokens unknown allowed=" account crab_dir " invars=0
+    tokens="$(grep -o -E '<[A-Z_]+>' "$template" | sort -u | tr '\n' ' ' || true)"
+    if [[ -n "$tokens" ]]; then
+        echo "install.sh: configs/clusters.yaml still has angle-bracket tokens: $tokens" >&2
+        echo "install.sh: fill each one with a literal, or with a {placeholder} that .local/site.yaml or the variables block defines." >&2
+        return 1
+    fi
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ $invars -eq 0 ]]; then
+            [[ "$line" == variables:* ]] && invars=1
+            continue
         fi
+        # A key at the left margin ends the variables block.
+        if [[ "$line" =~ ^[A-Za-z_] ]]; then
+            break
+        fi
+        if [[ "$line" =~ ^[[:space:]]+([A-Za-z_][A-Za-z0-9_]*): ]]; then
+            allowed+="${BASH_REMATCH[1]} "
+        fi
+    done <"$template"
+    unknown=""
+    while IFS= read -r name; do
+        [[ -n "$name" ]] || continue
+        case " $allowed " in
+            *" $name "*) ;;
+            *) unknown+="{$name} " ;;
+        esac
+    done <<<"$(grep -o -E '\{[A-Za-z_][A-Za-z0-9_]*\}' "$template" | sed -e 's/^{//' -e 's/}$//' | sort -u || true)"
+    if [[ -n "$unknown" ]]; then
+        echo "install.sh: configs/clusters.yaml has placeholders with no value: $unknown" >&2
+        echo "install.sh: add each name to the top-level variables block, or use {account} or {crab_dir}." >&2
+        return 1
+    fi
+    return 0
+}
+
+# yaml_double_quote VALUE: VALUE as a double-quoted YAML scalar, backslash and double quote escaped.
+yaml_double_quote() {
+    printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+}
+
+# write_site_yaml ACCOUNT: writes .local/site.yaml, each value a list with one item (SbatchMan reads
+# a bare string as the path of a file with one value per line). An identical file means no write.
+write_site_yaml() {
+    local account="$1" content current
+    content="account: [$(yaml_double_quote "$account")]"$'\n'"crab_dir: [$(yaml_double_quote "$CRAB_DIR")]"$'\n'
+    read_file current "$SITE_YAML"
+    if [[ "$content" != "$current" ]]; then
+        write_file "$SITE_YAML" "$content"
+    fi
+}
+
+# archive_old_configs: moves the copy of an older installer out of the way, never deletes it.
+archive_old_configs() {
+    local old="$STALE_CONFIGS" target="$ROOT/.local/archive/$OLD_CONFIGS_FILE"
+    [[ -f "$old" ]] || return 0
+    if [[ -e "$target" ]]; then
+        target="$target.$(date +%Y%m%d-%H%M%S)"
+    fi
+    run mkdir -p "$ROOT/.local/archive"
+    run mv "$old" "$target"
+    if [[ $DRY_RUN -eq 0 ]]; then
+        echo "install.sh: note: moved the old configs copy to $target; the configs file is configs/clusters.yaml now" >&2
+    fi
+}
+
+if [[ ! -f "$TEMPLATE" ]]; then
+    if [[ $DRY_RUN -eq 1 ]]; then
+        echo "install.sh: note: $TEMPLATE is not there yet; .local/site.yaml would not be written." >&2
     else
-        shopt -u patsub_replacement 2>/dev/null || true
-        read_file content "$TEMPLATE"
-        # The tokens sit in variables, not in nested quotes: bash 3.2 would keep those quote
-        # characters in the text. The values are used literally (patsub_replacement is off).
-        token_account='<YOUR_ACCOUNT>'
-        token_partition='<SLURM_PARTITION>'
-        token_qos='<SLURM_QOS>'
-        token_crab_dir='<CRAB_DIR>'
-        content="${content//$token_account/$SLURM_ACCOUNT}"
-        content="${content//$token_partition/$SLURM_PARTITION}"
-        content="${content//$token_qos/$SLURM_QOS}"
-        content="${content//$token_crab_dir/$CRAB_DIR}"
-        left="$(printf '%s' "$content" | grep -o -E '<[A-Z_]+>' | sort -u | tr '\n' ' ' || true)"
-        if [[ -n "$left" ]]; then
-            echo "install.sh: the configs template still has unfilled tokens: $left" >&2
-            exit 1
-        fi
-        read_file current "$TARGET"
-        if [[ "$content" != "$current" ]]; then
-            write_file "$TARGET" "$content"
-        fi
+        echo "install.sh: the configs file $TEMPLATE is missing." >&2
+        exit 1
+    fi
+else
+    check_template_placeholders "$TEMPLATE" || exit 1
+    if [[ "$ROLE" == cluster ]]; then
+        archive_old_configs
+        write_site_yaml "$SLURM_ACCOUNT"
+    else
+        write_site_yaml "unset"
     fi
 fi
 
@@ -1088,9 +1147,10 @@ check_traps_off() {
 }
 
 # dry_run_launch_in_copy: runs `sbatchman init` and `sbatchman launch -f smoke.yaml --dry-run` in a
-# temporary copy that holds the smoke jobs file and a link to .local (the jobs file's relative
-# "configs:" line still reaches the filled configs file). Sets LAUNCH_OUT to the output and returns
-# the status. The copy is removed when the launch ends, fails, or the script is interrupted.
+# temporary copy that holds the smoke jobs file and links to configs and .local. The jobs file's
+# relative "configs:" line reaches configs/clusters.yaml, whose include_variables reaches
+# .local/site.yaml. Sets LAUNCH_OUT to the output and returns the status. The copy is removed when
+# the launch ends, fails, or the script is interrupted.
 dry_run_launch_in_copy() {
     local copy status=0
     LAUNCH_OUT=""
@@ -1106,6 +1166,7 @@ dry_run_launch_in_copy() {
             {
                 mkdir -p "$copy" &&
                     cp "$SMOKE_DIR/$SMOKE_FILE" "$copy/$SMOKE_FILE" &&
+                    ln -s "$ROOT/configs" "$CHECK_TMP/configs" &&
                     ln -s "$ROOT/.local" "$CHECK_TMP/.local" &&
                     cd "$copy" &&
                     "$VENV_BIN/sbatchman" init &&
