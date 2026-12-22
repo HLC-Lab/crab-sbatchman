@@ -82,16 +82,15 @@ def test_nav_has_the_seven_sections_in_order():
     assert titles == SECTIONS
 
 
-def test_docs_requirements_bound_mkdocs_and_the_material_theme():
+def test_docs_requirements_pin_mkdocs_and_the_material_theme():
     lines = [
         line.strip()
         for line in (DOCS / "requirements.txt").read_text().splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     ]
     for package in ("mkdocs", "mkdocs-material"):
-        found = [line for line in lines if line.startswith(f"{package}>=")]
-        assert len(found) == 1, package
-        assert "<" in found[0], f"{package} has no upper bound"
+        found = [line for line in lines if line.startswith(f"{package}==")]
+        assert len(found) == 1, f"{package} is not pinned to one version"
 
 
 def test_the_site_builds_into_an_ignored_folder_that_is_not_the_tracked_site_folder():
